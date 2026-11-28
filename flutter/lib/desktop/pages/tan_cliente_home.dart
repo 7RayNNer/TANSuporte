@@ -1,5 +1,6 @@
 // TAN! Suporte: tela inicial do executavel do cliente (modo "so receber conexao").
 // Substitui o painel esquerdo padrao quando bind.isIncomingOnly() (ver desktop_home_page.dart).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:provider/provider.dart';
+import 'package:window_manager/window_manager.dart';
 
 class TanClienteHome extends StatefulWidget {
   const TanClienteHome(
@@ -26,11 +28,53 @@ class TanClienteHome extends StatefulWidget {
 
 class _TanClienteHomeState extends State<TanClienteHome>
     with TanStatusPolling {
+  Timer? _erroTimer;
+  String _systemError = '';
+  bool _fechando = false;
+
   @override
   void initState() {
     super.initState();
+    _erroTimer = periodic_immediate(const Duration(seconds: 1), () async {
+      final error = await bind.mainGetError();
+      if (mounted && _systemError != error) {
+        setState(() => _systemError = error);
+        WidgetsBinding.instance
+            .addPostFrameCallback((_) => widget.onLayoutChanged());
+      }
+    });
     WidgetsBinding.instance
         .addPostFrameCallback((_) => widget.onLayoutChanged());
+  }
+
+  @override
+  void dispose() {
+    _erroTimer?.cancel();
+    super.dispose();
+  }
+
+  // O X da janela do cliente encerra o programa (no tecnico ele so esconde, como no RustDesk).
+  Future<void> _fechar() async {
+    if (_fechando) return;
+    _fechando = true;
+    try {
+      await rustDeskWinManager.closeAllSubWindows();
+    } catch (_) {}
+    try {
+      await gFFI.close();
+    } catch (_) {}
+    try {
+      await bind.mainOnMainWindowClose();
+    } catch (_) {}
+    try {
+      await windowManager.setPreventClose(false);
+      await windowManager.close();
+    } catch (_) {}
+    SystemNavigator.pop();
+    // https://github.com/flutter/flutter/issues/66631
+    if (isWindows) {
+      exit(0);
+    }
   }
 
   @override
@@ -47,6 +91,11 @@ class _TanClienteHomeState extends State<TanClienteHome>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TanBarraTitulo(maximizar: false, onFechar: _fechar),
+              if (_systemError.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                  child: _bannerErro(context, _systemError),
+                ),
               Padding(
                 padding: const EdgeInsets.all(10),
                 child: TanPainel(
@@ -59,6 +108,32 @@ class _TanClienteHomeState extends State<TanClienteHome>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _bannerErro(BuildContext context, String erro) {
+    final c = TanCores.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.bad.withOpacity(0.10),
+        border: Border.all(color: c.bad.withOpacity(0.35)),
+        borderRadius: kTanRaioPeca,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline_rounded, size: 15, color: c.bad),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(translate(erro),
+                style: tanTexto(context, size: 12, cor: c.bad)),
+          ),
+        ],
       ),
     );
   }
@@ -162,12 +237,3 @@ class _TanClienteHomeState extends State<TanClienteHome>
 Widget _linkAcessoFixo() => bind.mainIsInstalled()
     ? TanLink('Senha fixa', onTap: () => setPasswordDialog())
     : TanLink('Instalar acesso fixo', onTap: () => bind.mainGotoInstall());
-
-// O X da janela do cliente encerra o programa (no tecnico ele so esconde, como no RustDesk).
-void _fechar() {
-  SystemNavigator.pop();
-  // https://github.com/flutter/flutter/issues/66631
-  if (isWindows) {
-    exit(0);
-  }
-}

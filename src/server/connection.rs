@@ -4622,7 +4622,7 @@ impl Connection {
             err = "No permission".to_string();
         } else {
             err = "No need to elevate".to_string();
-            if !crate::platform::is_installed() && !portable_client::running() {
+            if !crate::platform::is_root() && !portable_client::running() {
                 err = portable_client::start_portable_service(para)
                     .err()
                     .map_or("".to_string(), |e| e.to_string());
@@ -5575,11 +5575,11 @@ impl Connection {
 
     #[cfg(windows)]
     fn portable_check(&mut self) {
-        if self.portable.is_installed || !self.is_remote() || !self.keyboard {
+        if crate::platform::is_root() || !self.is_remote() || !self.keyboard {
             return;
         }
         let running = portable_client::running();
-        let show_elevation = !running;
+        let show_elevation = !running && !portable_client::starting();
         self.send_to_cm(ipc::Data::DataPortableService(
             ipc::DataPortableService::CmShowElevation(show_elevation),
         ));

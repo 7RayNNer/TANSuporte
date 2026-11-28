@@ -253,10 +253,9 @@ pub fn translate_locale(name: String, locale: &str) -> String {
         if !crate::is_rustdesk() {
             if s.contains("RustDesk")
                 && !name.starts_with("upgrade_rustdesk_server_pro")
-                && name != "powered_by_me"
             {
                 let app_name = crate::get_app_name();
-                if app_name == "TANSuporte" {
+                if app_name == "TANSuporte" || app_name == "TANSuporteTecnico" {
                     // TAN! Suporte: o nome interno nao tem espaco nem "!"; nos textos vai o de exibicao.
                     s = s.replace("RustDesk", "TAN! Suporte");
                 } else if !app_name.contains("RustDesk") {

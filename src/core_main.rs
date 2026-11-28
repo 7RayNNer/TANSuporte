@@ -89,7 +89,8 @@ pub fn core_main() -> Option<Vec<String>> {
         // We can assume that self service running means the server is also running on Windows.
         #[cfg(target_os = "windows")]
         let should_check_start_tray = crate::platform::is_self_service_running()
-            && crate::platform::is_cur_exe_the_installed();
+            && crate::platform::is_cur_exe_the_installed()
+            && crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) != "Y";
         if should_check_start_tray && !crate::check_process("--tray", true) {
             #[cfg(target_os = "linux")]
             hbb_common::allow_err!(crate::platform::check_autostart_config());
@@ -175,7 +176,12 @@ pub fn core_main() -> Option<Vec<String>> {
     }
 
     #[cfg(windows)]
-    if !crate::platform::is_installed()
+    let gui_already_running = is_gui_single_instance_running();
+    #[cfg(not(windows))]
+    let gui_already_running = false;
+    #[cfg(windows)]
+    if !gui_already_running
+        && !crate::platform::is_installed()
         && args.is_empty()
         && _is_quick_support
         && !_is_elevate
@@ -187,11 +193,11 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     #[cfg(windows)]
-    if !crate::platform::is_installed() && (_is_elevate || _is_run_as_system) {
+    if _is_elevate || _is_run_as_system {
         crate::platform::elevate_or_run_as_system(click_setup, _is_elevate, _is_run_as_system);
         return None;
     }
-    if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
+    if !gui_already_running && (args.is_empty() || crate::common::is_empty_uni_link(&args[0])) {
         #[cfg(target_os = "macos")]
         {
             crate::platform::macos::try_remove_temp_update_dir(None);
@@ -737,7 +743,7 @@ pub fn core_main() -> Option<Vec<String>> {
 }
 
 fn import_config(path: &str) {
-    use hbb_common::{config::*, get_exe_time, get_modified_time};
+    use hbb_common::{config::*, get_modified_time};
     let path2 = path.replace(".toml", "2.toml");
     let path2 = std::path::Path::new(&path2);
     let path = std::path::Path::new(path);
@@ -747,9 +753,7 @@ fn import_config(path: &str) {
         log::info!("Empty source config, skipped");
         return;
     }
-    if get_modified_time(&path) > get_modified_time(&Config::file())
-        && get_modified_time(&path) < get_exe_time()
-    {
+    if get_modified_time(&path) > get_modified_time(&Config::file()) {
         if store_path(Config::file(), config).is_err() {
             log::info!("config written");
         }
@@ -832,6 +836,8 @@ fn core_main_invoke_new_connection(mut args: std::env::Args) -> Option<Vec<Strin
             // TAN! Suporte: titulo da janela principal (ver getWindowName em common.dart).
             &if crate::get_app_name() == "TANSuporte" {
                 "TAN! Suporte".to_owned()
+            } else if crate::get_app_name() == "TANSuporteTecnico" {
+                "TAN! Suporte Técnico".to_owned()
             } else {
                 crate::get_app_name()
             },
@@ -961,4 +967,28 @@ mod tests {
 fn is_quick_support_exe(exe: &str) -> bool {
     let exe = exe.to_lowercase();
     exe.contains("-qs-") || exe.contains("-qs.exe") || exe.contains("_qs.exe")
+}
+
+#[cfg(windows)]
+fn is_gui_single_instance_running() -> bool {
+    use winapi::{
+        shared::{minwindef::FALSE, winerror::ERROR_ACCESS_DENIED},
+        um::{
+            errhandlingapi::GetLastError, handleapi::CloseHandle, synchapi::OpenMutexW,
+            winnt::SYNCHRONIZE,
+        },
+    };
+
+    let mutex_name = crate::platform::wide_string(&format!(
+        "Local\\{}_SingleInstance",
+        crate::get_app_name()
+    ));
+    unsafe {
+        let handle = OpenMutexW(SYNCHRONIZE, FALSE, mutex_name.as_ptr());
+        if !handle.is_null() {
+            CloseHandle(handle);
+            return true;
+        }
+        GetLastError() == ERROR_ACCESS_DENIED
+    }
 }

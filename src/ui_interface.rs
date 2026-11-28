@@ -107,10 +107,24 @@ pub fn goto_install() {
 pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool) {
     #[cfg(windows)]
     std::thread::spawn(move || {
-        allow_err!(crate::platform::windows::install_me(
-            &_options, _path, _silent, _debug
-        ));
-        std::process::exit(0);
+        match crate::platform::windows::install_me(&_options, _path, _silent, _debug) {
+            Ok(()) => std::process::exit(0),
+            Err(err) => {
+                log::error!("Failed to install: {}", err);
+                #[cfg(feature = "flutter")]
+                if !_silent {
+                    let mut m = HashMap::new();
+                    m.insert("name", "install_me_failed".to_owned());
+                    m.insert("error", err.to_string());
+                    if let Ok(data) = serde_json::to_string(&m) {
+                        let _ = crate::flutter::push_global_event(
+                            crate::flutter::APP_TYPE_MAIN,
+                            data,
+                        );
+                    }
+                }
+            }
+        }
     });
 }
 

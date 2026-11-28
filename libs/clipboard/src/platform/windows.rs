@@ -521,6 +521,8 @@ extern "C" {
     pub(crate) fn init_cliprdr(context: *mut CliprdrClientContext) -> BOOL;
     pub(crate) fn uninit_cliprdr(context: *mut CliprdrClientContext) -> BOOL;
     pub(crate) fn empty_cliprdr(context: *mut CliprdrClientContext, connID: UINT32) -> BOOL;
+    pub(crate) fn wf_cliprdr_ole_init() -> BOOL;
+    pub(crate) fn wf_cliprdr_ole_uninit();
     #[cfg(test)]
     fn wf_cliprdr_file_descriptor_name_valid(name: *const WCHAR) -> BOOL;
 }

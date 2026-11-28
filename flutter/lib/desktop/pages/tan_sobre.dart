@@ -1,8 +1,11 @@
 // TAN! Suporte: tela "Sobre". Mantem o aviso da licenca AGPL-3.0 com o link do codigo-fonte,
 // como a licenca exige, sem citar o projeto de origem na interface.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
+import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
@@ -10,7 +13,8 @@ import 'package:get/get.dart';
 import 'package:url_launcher/url_launcher_string.dart';
 
 const _codigoFonte = 'https://github.com/7RayNNer/TANSuporte';
-const _servidor = 'suporteremoto.tansistemas.com.br';
+const _servidorPadrao = 'suporteremoto.tansistemas.com.br';
+const _sobreHandlerKey = 'tan_sobre';
 
 class TanSobre extends StatefulWidget {
   const TanSobre({Key? key}) : super(key: key);
@@ -21,16 +25,57 @@ class TanSobre extends StatefulWidget {
 
 class _TanSobreState extends State<TanSobre> {
   bool _procurando = false;
+  Timer? _timeout;
 
-  Future<void> _procurar() async {
-    setState(() => _procurando = true);
-    bind.mainGetSoftwareUpdateUrl();
-    await Future.delayed(const Duration(seconds: 4));
-    if (!mounted) return;
+  @override
+  void initState() {
+    super.initState();
+    platformFFI.registerEventHandler(
+        kCheckSoftwareUpdateFinish, _sobreHandlerKey, _onUpdateEvent,
+        replace: true);
+  }
+
+  @override
+  void dispose() {
+    _timeout?.cancel();
+    platformFFI.unregisterEventHandler(
+        kCheckSoftwareUpdateFinish, _sobreHandlerKey);
+    super.dispose();
+  }
+
+  Future<void> _onUpdateEvent(Map<String, dynamic> evt) async {
+    if (!mounted || !_procurando) return;
+    _timeout?.cancel();
+    _timeout = null;
     setState(() => _procurando = false);
-    if (stateGlobal.updateUrl.value.isEmpty) {
+    final url = (evt['url'] as String?) ?? '';
+    final status = (evt['status'] as String?) ?? '';
+    final error = (evt['error'] as String?) ?? '';
+    if (error.isNotEmpty) {
+      debugPrint('TAN update check error: $error');
+      showToast('Não foi possível verificar atualizações.');
+    } else if (status == 'dev') {
+      showToast('Build de desenvolvimento (sem atualização automática).');
+    } else if (url.isEmpty) {
       showToast('Você já está na versão mais nova.');
     }
+  }
+
+  String get _servidor {
+    final configurado =
+        bind.mainGetOptionSync(key: 'custom-rendezvous-server').trim();
+    return configurado.isNotEmpty ? configurado : _servidorPadrao;
+  }
+
+  Future<void> _procurar() async {
+    _timeout?.cancel();
+    setState(() => _procurando = true);
+    _timeout = Timer(const Duration(seconds: 20), () {
+      if (!mounted || !_procurando) return;
+      setState(() => _procurando = false);
+      showToast('Não foi possível verificar atualizações.');
+    });
+    bind.mainGetSoftwareUpdateUrl();
   }
 
   @override
@@ -73,8 +118,12 @@ class _TanSobreState extends State<TanSobre> {
                     style: tanTexto(context, size: 13, cor: c.textoVar))),
             TanLinha(
                 rotulo: 'Este computador',
-                direita: SelectableText(formatID(gFFI.serverModel.serverId.text),
-                    style: tanTexto(context, size: 13))),
+                direita: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: gFFI.serverModel.serverId,
+                  builder: (context, id, _) => SelectableText(
+                      id.text.isEmpty ? '...' : formatID(id.text),
+                      style: tanTexto(context, size: 13)),
+                )),
             TanLinha(
               rotulo: 'Atualizações',
               ultima: true,

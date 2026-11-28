@@ -89,41 +89,73 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     }
   }
 
+  std::wstring raw_app_name = app_name;
   // TAN! Suporte: a janela principal leva o nome de exibicao (ver getWindowName em common.dart).
-  if (app_name == L"TANSuporte") {
+  if (raw_app_name == L"TANSuporte") {
     app_name = L"TAN! Suporte";
+  } else if (raw_app_name == L"TANSuporteTecnico") {
+    app_name = L"TAN! Suporte T\u00e9cnico";
   }
 
-  // Uri links dispatch
-  HWND hwnd = ::FindWindowW(getWindowClassName(), app_name.c_str());
-  if (hwnd != NULL) {
-    // Allow multiple flutter instances when being executed by parameters
-    // contained in whitelists.
-    bool allow_multiple_instances = false;
-    for (auto& whitelist_param : parameters_white_list) {
-      allow_multiple_instances =
-          allow_multiple_instances ||
-          std::find(command_line_arguments.begin(),
-                    command_line_arguments.end(),
-                    whitelist_param) != command_line_arguments.end();
+  // Allow multiple flutter instances when being executed by parameters
+  // contained in whitelists.
+  bool allow_multiple_instances = false;
+  for (const auto& whitelist_param : parameters_white_list) {
+    allow_multiple_instances =
+        allow_multiple_instances ||
+        std::find(command_line_arguments.begin(),
+                  command_line_arguments.end(),
+                  whitelist_param) != command_line_arguments.end();
+  }
+
+  struct ScopedHandle {
+    HANDLE handle = NULL;
+    ~ScopedHandle() {
+      if (handle != NULL) {
+        ::CloseHandle(handle);
+      }
     }
-    if (!allow_multiple_instances) {
-      if (!command_line_arguments.empty()) {
-        // The process launched by the browser owns the foreground permission.
-        // Transfer it to the existing RustDesk process before dispatching the
-        // URI so that it can bring an existing session to the foreground.
-        DWORD pid = 0;
-        ::GetWindowThreadProcessId(hwnd, &pid);
-        if (pid != 0) {
-          ::AllowSetForegroundWindow(pid);
+  } single_instance_mutex;
+
+  if (!allow_multiple_instances) {
+    const std::wstring mutex_name = L"Local\\" + raw_app_name + L"_SingleInstance";
+    ::SetLastError(0);
+    single_instance_mutex.handle = ::CreateMutexW(NULL, FALSE, mutex_name.c_str());
+    const DWORD mutex_err = ::GetLastError();
+    const bool mutex_exists =
+        (single_instance_mutex.handle != NULL && mutex_err == ERROR_ALREADY_EXISTS) ||
+        (single_instance_mutex.handle == NULL && mutex_err == ERROR_ACCESS_DENIED);
+
+    // Uri links dispatch
+    HWND hwnd = ::FindWindowW(getWindowClassName(), app_name.c_str());
+    if (hwnd == NULL && mutex_exists) {
+      for (int attempt = 0; attempt < 20; ++attempt) {
+        ::Sleep(100);
+        hwnd = ::FindWindowW(getWindowClassName(), app_name.c_str());
+        if (hwnd != NULL) {
+          break;
         }
-        // Dispatch command line arguments
-        DispatchToUniLinksDesktop(hwnd);
-      } else {
-        // Not called with arguments, or just open the app shortcut on desktop.
-        // So we just show the main window instead.
-        ::ShowWindow(hwnd, SW_NORMAL);
-        ::SetForegroundWindow(hwnd);
+      }
+    }
+    if (hwnd != NULL || mutex_exists) {
+      if (hwnd != NULL) {
+        if (!command_line_arguments.empty()) {
+          // The process launched by the browser owns the foreground permission.
+          // Transfer it to the existing RustDesk process before dispatching the
+          // URI so that it can bring an existing session to the foreground.
+          DWORD pid = 0;
+          ::GetWindowThreadProcessId(hwnd, &pid);
+          if (pid != 0) {
+            ::AllowSetForegroundWindow(pid);
+          }
+          // Dispatch command line arguments
+          DispatchToUniLinksDesktop(hwnd);
+        } else {
+          // Not called with arguments, or just open the app shortcut on desktop.
+          // So we just show the main window instead.
+          ::ShowWindow(hwnd, ::IsIconic(hwnd) ? SW_RESTORE : SW_NORMAL);
+          ::SetForegroundWindow(hwnd);
+        }
       }
       return EXIT_FAILURE;
     }
@@ -167,7 +199,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   Win32Window::Point relative_origin(10, 10);
 
   Win32Window::Point origin(workarea_origin.x + relative_origin.x, workarea_origin.y + relative_origin.y);
-  Win32Window::Size size(800u, 600u);
+  Win32Window::Size size =
+      (raw_app_name == L"TANSuporte" && !is_cm_page && !is_install_page)
+          ? Win32Window::Size(360u, 420u)
+          : Win32Window::Size(800u, 600u);
 
   // Fit the window to the monitor's work area.
   Win32Desktop::FitToWorkArea(origin, size);

@@ -630,7 +630,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     let is_stopping_allowed = _clip.is_beginning_message();
                                     let is_clipboard_enabled = ContextSend::is_enabled();
                                     let file_transfer_enabled = self.file_transfer_enabled;
-                                    let stop = !is_stopping_allowed && !(is_clipboard_enabled && file_transfer_enabled);
+                                    let stop = is_stopping_allowed && !(is_clipboard_enabled && file_transfer_enabled);
                                     log::debug!(
                                         "Process clipboard message from client peer, stop: {}, is_stopping_allowed: {}, is_clipboard_enabled: {}, file_transfer_enabled: {}",
                                         stop, is_stopping_allowed, is_clipboard_enabled, file_transfer_enabled);
@@ -641,11 +641,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                             log::debug!("Clipboard message from client peer, but not authorized");
                                             continue;
                                         }
-                                        let conn_id = self.conn_id;
-                                        let _ = ContextSend::proc(|context| -> ResultType<()> {
-                                            context.server_clip_file(conn_id, _clip)
-                                                .map_err(|e| e.into())
-                                        });
+                                        ContextSend::enqueue_server_clip_file(self.conn_id, _clip);
                                     }
                                 }
                                 Data::ClipboardFileEnabled(_enabled) => {
@@ -675,8 +671,8 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                 }
                                 #[cfg(target_os = "windows")]
                                 Data::ClipboardNonFile(_) => {
-                                    match crate::clipboard::check_clipboard_cm() {
-                                        Ok(multi_clipoards) => {
+                                    match spawn_blocking(crate::clipboard::check_clipboard_cm).await {
+                                        Ok(Ok(multi_clipoards)) => {
                                             let mut raw_contents = bytes::BytesMut::new();
                                             let mut main_data = vec![];
                                             for c in multi_clipoards.clipboards.into_iter() {
@@ -706,8 +702,12 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                                 allow_err!(self.stream.send_raw(raw_contents.into()).await);
                                             }
                                         }
-                                        Err(e) => {
+                                        Ok(Err(e)) => {
                                             log::debug!("Failed to get clipboard content. {}", e);
+                                            allow_err!(self.stream.send(&Data::ClipboardNonFile(Some((format!("{}", e), vec![])))).await);
+                                        }
+                                        Err(e) => {
+                                            log::debug!("Failed to check clipboard content task. {}", e);
                                             allow_err!(self.stream.send(&Data::ClipboardNonFile(Some((format!("{}", e), vec![])))).await);
                                         }
                                     }
@@ -1716,7 +1716,7 @@ fn cm_inner_send(id: i32, data: Data) {
 
 pub fn can_elevate() -> bool {
     #[cfg(windows)]
-    return !crate::platform::is_installed();
+    return !crate::platform::is_installed() || !crate::platform::windows::is_self_service_running();
     #[cfg(not(windows))]
     return false;
 }

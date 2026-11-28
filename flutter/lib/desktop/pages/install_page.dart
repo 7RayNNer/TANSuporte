@@ -85,19 +85,38 @@ class _InstallPageBodyState extends State<_InstallPageBody>
     printer.value = installOptions['PRINTER'] == '1';
   }
 
+  static const String _kInstallMeFailedEvent = 'install_me_failed';
+  static const String _kInstallPageHandler = 'install_page';
+
   @override
   void initState() {
     windowManager.addListener(this);
+    platformFFI.registerEventHandler(
+        _kInstallMeFailedEvent, _kInstallPageHandler, _onInstallFailed,
+        replace: true);
     super.initState();
     // TAN! Suporte: a tela da TAN e compacta
     WidgetsBinding.instance.addPostFrameCallback((_) async {
-      await windowManager.setSize(const Size(520, 440));
+      await windowManager.setSize(const Size(520, 480));
       await windowManager.center();
     });
   }
 
+  Future<void> _onInstallFailed(Map<String, dynamic> evt) async {
+    if (!mounted) return;
+    btnEnabled.value = true;
+    showProgress.value = false;
+    final err = (evt['error'] as String?) ?? '';
+    if (err.isNotEmpty) {
+      debugPrint('Install failed: $err');
+    }
+    showToast('A instalação não foi concluída.');
+  }
+
   @override
   void dispose() {
+    platformFFI.unregisterEventHandler(
+        _kInstallMeFailedEvent, _kInstallPageHandler);
     windowManager.removeListener(this);
     super.dispose();
   }
@@ -167,103 +186,120 @@ class _InstallPageBodyState extends State<_InstallPageBody>
               padding: const EdgeInsets.all(10),
               child: TanPainel(
                 padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const TanTitulo('Instalar acesso fixo', size: 15),
-                    const SizedBox(height: 10),
-                    Text(
-                        'Depois de instalado, o técnico da TAN! acessa este computador mesmo sem ninguém por perto, usando uma senha fixa. Ele inicia junto com o Windows e se atualiza sozinho.',
-                        style: tanTexto(context,
-                            size: 12.5, cor: c.textoVar)
-                            .copyWith(height: 1.5)),
-                    const SizedBox(height: 18),
-                    const TanRotulo('Pasta'),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SizedBox(
-                            height: 38,
-                            child: TextField(
-                              controller: controller,
-                              readOnly: true,
-                              style: tanTexto(context, size: 12.5),
-                              decoration: const InputDecoration(
-                                  contentPadding: EdgeInsets.symmetric(
-                                      horizontal: 12, vertical: 10)),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Obx(() => TanToque(
-                              onTap: btnEnabled.value ? selectInstallPath : null,
-                              builder: (context, sobre) => Container(
-                                height: 38,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 12),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                    color: sobre ? c.blocoSobre : c.bloco,
-                                    borderRadius: kTanRaioPeca),
-                                child: Text('Alterar',
-                                    style: tanTexto(context,
-                                        size: 12.5,
-                                        peso: FontWeight.w600,
-                                        cor: c.titulo)),
-                              ),
-                            )),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    opcao(desktopicon, 'Atalho na área de trabalho'),
-                    opcao(startmenu, 'Atalho no menu Iniciar'),
-                    const Spacer(),
-                    Obx(() => showProgress.value
-                        ? Padding(
-                            padding: const EdgeInsets.only(bottom: 12),
-                            child: Row(
+                child: LayoutBuilder(
+                  builder: (context, constraints) => SingleChildScrollView(
+                    child: ConstrainedBox(
+                      constraints:
+                          BoxConstraints(minHeight: constraints.maxHeight),
+                      child: IntrinsicHeight(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const TanTitulo('Instalar acesso fixo', size: 15),
+                            const SizedBox(height: 10),
+                            Text(
+                                'Depois de instalado, o técnico da TAN! acessa este computador mesmo sem ninguém por perto, usando uma senha fixa. Ele inicia junto com o Windows e se atualiza sozinho.',
+                                style: tanTexto(context,
+                                        size: 12.5, cor: c.textoVar)
+                                    .copyWith(height: 1.5)),
+                            const SizedBox(height: 18),
+                            const TanRotulo('Pasta'),
+                            Row(
                               children: [
-                                SizedBox(
-                                    width: 14,
-                                    height: 14,
-                                    child: CircularProgressIndicator(
-                                        strokeWidth: 2, color: c.titulo)),
-                                const SizedBox(width: 10),
-                                Text('Instalando... o Windows vai pedir permissão.',
-                                    style: tanTexto(context,
-                                        size: 12, cor: c.textoVar)),
+                                Expanded(
+                                  child: SizedBox(
+                                    height: 38,
+                                    child: TextField(
+                                      controller: controller,
+                                      readOnly: true,
+                                      style: tanTexto(context, size: 12.5),
+                                      decoration: const InputDecoration(
+                                          contentPadding: EdgeInsets.symmetric(
+                                              horizontal: 12, vertical: 10)),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Obx(() => TanToque(
+                                      onTap: btnEnabled.value
+                                          ? selectInstallPath
+                                          : null,
+                                      builder: (context, sobre) => Container(
+                                        height: 38,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 12),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                            color:
+                                                sobre ? c.blocoSobre : c.bloco,
+                                            borderRadius: kTanRaioPeca),
+                                        child: Text('Alterar',
+                                            style: tanTexto(context,
+                                                size: 12.5,
+                                                peso: FontWeight.w600,
+                                                cor: c.titulo)),
+                                      ),
+                                    )),
                               ],
                             ),
-                          )
-                        : const SizedBox.shrink()),
-                    Obx(() => Row(
-                          mainAxisAlignment: MainAxisAlignment.end,
-                          children: [
-                            TanToque(
-                              onTap: btnEnabled.value
-                                  ? () => windowManager.close()
-                                  : null,
-                              builder: (context, sobre) => Container(
-                                height: 38,
-                                padding:
-                                    const EdgeInsets.symmetric(horizontal: 16),
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                    color: sobre ? c.blocoSobre : c.bloco,
-                                    borderRadius: kTanRaioPeca),
-                                child: Text('Cancelar',
-                                    style: tanTexto(context, size: 13)),
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            TanBotao(
-                                texto: 'Instalar',
-                                icone: Icons.download_rounded,
-                                height: 38,
-                                onTap: btnEnabled.value ? install : () {}),
+                            const SizedBox(height: 12),
+                            opcao(desktopicon, 'Atalho na área de trabalho'),
+                            opcao(startmenu, 'Atalho no menu Iniciar'),
+                            const Spacer(),
+                            Obx(() => showProgress.value
+                                ? Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Row(
+                                      children: [
+                                        SizedBox(
+                                            width: 14,
+                                            height: 14,
+                                            child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: c.titulo)),
+                                        const SizedBox(width: 10),
+                                        Text(
+                                            'Instalando... o Windows vai pedir permissão.',
+                                            style: tanTexto(context,
+                                                size: 12, cor: c.textoVar)),
+                                      ],
+                                    ),
+                                  )
+                                : const SizedBox.shrink()),
+                            Obx(() => Row(
+                                  mainAxisAlignment: MainAxisAlignment.end,
+                                  children: [
+                                    TanToque(
+                                      onTap: btnEnabled.value
+                                          ? () => windowManager.close()
+                                          : null,
+                                      builder: (context, sobre) => Container(
+                                        height: 38,
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 16),
+                                        alignment: Alignment.center,
+                                        decoration: BoxDecoration(
+                                            color:
+                                                sobre ? c.blocoSobre : c.bloco,
+                                            borderRadius: kTanRaioPeca),
+                                        child: Text('Cancelar',
+                                            style: tanTexto(context, size: 13)),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    TanBotao(
+                                        texto: 'Instalar',
+                                        icone: Icons.download_rounded,
+                                        height: 38,
+                                        onTap:
+                                            btnEnabled.value ? install : () {}),
+                                  ],
+                                )),
                           ],
-                        )),
-                  ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ),
             ),

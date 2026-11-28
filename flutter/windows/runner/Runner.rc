@@ -92,9 +92,9 @@ BEGIN
             VALUE "CompanyName", "TAN!" "\0"
             VALUE "FileDescription", "TAN! Suporte - acesso remoto" "\0"
             VALUE "FileVersion", VERSION_AS_STRING "\0"
-            VALUE "InternalName", "rustdesk" "\0"
+            VALUE "InternalName", "TANSuporte" "\0"
             VALUE "LegalCopyright", "TAN! - baseado no RustDesk (AGPL-3.0)" "\0"
-            VALUE "OriginalFilename", "rustdesk.exe" "\0"
+            VALUE "OriginalFilename", "TANSuporte.exe" "\0"
             VALUE "ProductName", "TAN! Suporte" "\0"
             VALUE "ProductVersion", VERSION_AS_STRING "\0"
         END

@@ -441,6 +441,9 @@ struct wf_clipboard
 	HANDLE hmem;
 	SIZE_T hmem_data_len;
 	HANDLE thread;
+	HANDLE init_event;
+	BOOL init_ok;
+	LONG wait_depth;
 	HANDLE formatDataRespEvent;
 	BOOL formatDataRespReceived;
 
@@ -479,6 +482,7 @@ typedef struct wf_clipboard wfClipboard;
 #define OLE_SETCLIPBOARD 1
 #define DELAYED_RENDERING 2
 #define OLE_EMPTYCLIPBOARD 3
+#define OLE_SHUTDOWN 4
 
 BOOL wf_cliprdr_init(wfClipboard *clipboard, CliprdrClientContext *cliprdr);
 BOOL wf_cliprdr_uninit(wfClipboard *clipboard, CliprdrClientContext *cliprdr);
@@ -1908,6 +1912,11 @@ static UINT cliprdr_send_format_list(wfClipboard *clipboard, UINT32 connID)
 			}
 		}
 	}
+	else
+	{
+		DEBUG_CLIPRDR("error: try_open_clipboard failed in cliprdr_send_format_list.");
+		return ERROR_INTERNAL_ERROR;
+	}
 
 	formatList.connID = connID;
 	formatList.numFormats = numFormats;
@@ -1965,74 +1974,105 @@ UINT try_reset_event(HANDLE event)
 UINT wait_response_event(UINT32 connID, wfClipboard *clipboard, HANDLE event, BOOL* recvedFlag, void **data)
 {
 	UINT rc = ERROR_SUCCESS;
-	clipboard->context->IsStopped = FALSE;
 	DWORD waitOnceTimeoutMillis = 50;
-	int waitCount = 1000 * clipboard->context->ResponseWaitTimeoutSecs / waitOnceTimeoutMillis;
-	int i = 0;
-	for (; i < waitCount; i++)
-	{
-		DWORD waitRes = WaitForSingleObject(event, waitOnceTimeoutMillis);
-		if (waitRes == WAIT_TIMEOUT && clipboard->context->IsStopped == FALSE)
-		{
-			if ((*recvedFlag) == TRUE) {
-				// The data has been received, but the event is still not signaled.
-				// We just skip the rest of the waiting and reset the flag.
-				*recvedFlag = FALSE;
-				// Explicitly set the waitRes to WAIT_OBJECT_0, because we have received the data.
-				waitRes = WAIT_OBJECT_0;
-			} else {
-				// The data has not been received yet, we should continue to wait.
-				continue;
-			}
-		}
+	DWORD timeoutMillis = 1000 * (DWORD)clipboard->context->ResponseWaitTimeoutSecs;
+	DWORD startTick = GetTickCount();
+	BOOL timedOut = FALSE;
+	MSG msg;
 
-		if (!ResetEvent(event))
-		{
-			// NOTE: critical error here, crash may be better
-		}
+	clipboard->context->IsStopped = FALSE;
+	InterlockedIncrement(&clipboard->wait_depth);
+
+	for (;;)
+	{
+		DWORD elapsed;
+		DWORD remaining;
+		DWORD slice;
+		DWORD waitRes;
 
 		if (clipboard->context->IsStopped == TRUE)
 		{
+			ResetEvent(event);
 			wf_do_empty_cliprdr(clipboard, 0);
-			rc = ERROR_INTERNAL_ERROR;
-		}
-
-		if (waitRes != WAIT_OBJECT_0)
-		{
+			InterlockedDecrement(&clipboard->wait_depth);
 			return ERROR_INTERNAL_ERROR;
 		}
 
-		if ((*data) == NULL)
+		if ((*recvedFlag) == TRUE)
 		{
-			rc = ERROR_INTERNAL_ERROR;
+			*recvedFlag = FALSE;
+			ResetEvent(event);
+			InterlockedDecrement(&clipboard->wait_depth);
+			return ((*data) == NULL) ? ERROR_INTERNAL_ERROR : ERROR_SUCCESS;
 		}
 
-		return rc;
+		elapsed = (DWORD)(GetTickCount() - startTick);
+		if (elapsed >= timeoutMillis)
+		{
+			timedOut = TRUE;
+			break;
+		}
+
+		remaining = timeoutMillis - elapsed;
+		slice = remaining < waitOnceTimeoutMillis ? remaining : waitOnceTimeoutMillis;
+		waitRes = MsgWaitForMultipleObjects(1, &event, FALSE, slice, QS_ALLINPUT);
+
+		if (waitRes == WAIT_OBJECT_0)
+		{
+			*recvedFlag = FALSE;
+			ResetEvent(event);
+			if (clipboard->context->IsStopped == TRUE)
+			{
+				wf_do_empty_cliprdr(clipboard, 0);
+				rc = ERROR_INTERNAL_ERROR;
+			}
+			else if ((*data) == NULL)
+			{
+				rc = ERROR_INTERNAL_ERROR;
+			}
+			InterlockedDecrement(&clipboard->wait_depth);
+			return rc;
+		}
+		else if (waitRes == WAIT_OBJECT_0 + 1)
+		{
+			while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
+			{
+				if (msg.message == WM_QUIT)
+				{
+					PostQuitMessage((int)msg.wParam);
+					ResetEvent(event);
+					InterlockedDecrement(&clipboard->wait_depth);
+					return ERROR_INTERNAL_ERROR;
+				}
+				TranslateMessage(&msg);
+				DispatchMessage(&msg);
+				if ((*recvedFlag) == TRUE || clipboard->context->IsStopped == TRUE)
+					break;
+			}
+		}
+		else if (waitRes != WAIT_TIMEOUT)
+		{
+			ResetEvent(event);
+			InterlockedDecrement(&clipboard->wait_depth);
+			return ERROR_INTERNAL_ERROR;
+		}
 	}
 
-	if (i == waitCount)
+	if (timedOut)
 	{
-		NOTIFICATION_MESSAGE msg;
-		msg.type = 2;
-		msg.msg = "clipboard_wait_response_timeout_tip";
-		msg.details = NULL;
-		clipboard->context->NotifyClipboardMsg(connID, &msg);
-		rc = ERROR_INTERNAL_ERROR;
+		NOTIFICATION_MESSAGE nmsg;
+		nmsg.type = 2;
+		nmsg.msg = "clipboard_wait_response_timeout_tip";
+		nmsg.details = NULL;
+		clipboard->context->NotifyClipboardMsg(connID, &nmsg);
 
 		if (!ResetEvent(event))
 		{
 			// NOTE: critical error here, crash may be better
 		}
 	}
-	else if ((*data) != NULL)
-	{
-		if (!ResetEvent(event))
-		{
-			// NOTE: critical error here, crash may be better
-		}
-		return ERROR_SUCCESS;
-	}
 
+	InterlockedDecrement(&clipboard->wait_depth);
 	return ERROR_INTERNAL_ERROR;
 }
 
@@ -2147,23 +2187,24 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 
 	case WM_CLOSE:
 		DEBUG_CLIPRDR("info: WM_CLOSE");
-
-		if (!clipboard->legacyApi)
-			clipboard->RemoveClipboardFormatListener(hWnd);
-
+		DestroyWindow(hWnd);
 		break;
 
 	case WM_DESTROY:
-		if (clipboard->legacyApi)
+		if (!clipboard->legacyApi)
+			clipboard->RemoveClipboardFormatListener(hWnd);
+		else
 			ChangeClipboardChain(hWnd, clipboard->hWndNextViewer);
 
+		clipboard->hwnd = NULL;
+		PostQuitMessage(0);
 		break;
 
 	case WM_CLIPBOARDUPDATE:
 		DEBUG_CLIPRDR("info: WM_CLIPBOARDUPDATE");
 		// if (clipboard->sync)
 		{
-			if (!is_set_by_instance(clipboard))
+			if (!is_set_by_instance(clipboard) && clipboard->wait_depth == 0)
 			{
 				if (clipboard->hmem)
 				{
@@ -2193,6 +2234,12 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 
 	case WM_RENDERFORMAT:
 		DEBUG_CLIPRDR("info: WM_RENDERFORMAT");
+
+		if (clipboard->wait_depth > 0)
+		{
+			DEBUG_CLIPRDR("info: WM_RENDERFORMAT skipped while waiting.");
+			break;
+		}
 
 		// https://docs.microsoft.com/en-us/windows/win32/dataxchg/wm-renderformat?redirectedfrom=MSDN
 		// to-do: ensure usage of 0
@@ -2289,7 +2336,15 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 			break;
 
 		case DELAYED_RENDERING:
+		{
 			FORMAT_IDS *format_ids = (FORMAT_IDS *)lParam;
+			if (clipboard->wait_depth > 0)
+			{
+				DEBUG_CLIPRDR("info: DELAYED_RENDERING skipped while waiting.");
+				free(format_ids->formats);
+				free(format_ids);
+				break;
+			}
 			if (!try_open_clipboard(clipboard->hwnd))
 			{
 				// failed to open clipboard
@@ -2328,6 +2383,13 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 
 			free(format_ids->formats);
 			free(format_ids);
+			break;
+		}
+
+		case OLE_SHUTDOWN:
+			DEBUG_CLIPRDR("info: OLE_SHUTDOWN");
+			wf_empty_cliprdr_on_sta(clipboard, 0);
+			DestroyWindow(hWnd);
 			break;
 
 		default:
@@ -2390,10 +2452,17 @@ static DWORD WINAPI cliprdr_thread_func(LPVOID arg)
 
 	if ((ret = create_cliprdr_window(clipboard)) != 0)
 	{
+		clipboard->init_ok = FALSE;
+		if (clipboard->init_event)
+			SetEvent(clipboard->init_event);
 		OleUninitialize();
 		DEBUG_CLIPRDR("error: create clipboard window failed.");
 		return 0;
 	}
+
+	clipboard->init_ok = TRUE;
+	if (clipboard->init_event)
+		SetEvent(clipboard->init_event);
 
 	while ((mcode = GetMessage(&msg, 0, 0, 0)) != 0)
 	{
@@ -3305,6 +3374,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 	UINT32 requestedFormatId;
 	CLIPRDR_FORMAT_DATA_RESPONSE response;
 	wfClipboard *clipboard;
+	HRESULT ole_hr = E_FAIL;
 
 	if (!context || !formatDataRequest)
 	{
@@ -3337,6 +3407,7 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 		FILEGROUPDESCRIPTORW *groupDsc;
 		clipboard->file_list_seq = GetClipboardSequenceNumber();
 		clipboard->file_list_id = 0;
+		ole_hr = OleInitialize(NULL);
 		result = OleGetClipboard(&dataObj);
 
 		if (FAILED(result))
@@ -3539,6 +3610,12 @@ wf_cliprdr_server_format_data_request(CliprdrClientContext *context,
 	}
 
 exit:
+	if (SUCCEEDED(ole_hr))
+	{
+		OleUninitialize();
+		ole_hr = E_FAIL;
+	}
+
 	if (rc != ERROR_SUCCESS)
 		size = 0;
 
@@ -3675,6 +3752,7 @@ wf_cliprdr_server_file_contents_request(CliprdrClientContext *context,
 	UINT rc = ERROR_INTERNAL_ERROR;
 	UINT sRc;
 	UINT32 cbRequested;
+	HRESULT ole_hr = E_FAIL;
 
 	if (!context || !fileContentsRequest)
 	{
@@ -3700,6 +3778,8 @@ wf_cliprdr_server_file_contents_request(CliprdrClientContext *context,
 		ZeroMemory(&vStgMedium, sizeof(STGMEDIUM)); // read at exit
 		goto exit;
 	}
+
+	ole_hr = OleInitialize(NULL);
 
 	// If the clipboard is set by the instance, or the file descriptor is from remote,
 	// we should not process the request.
@@ -3916,6 +3996,12 @@ exit:
 		pStreamStc = NULL;
 	}
 
+	if (SUCCEEDED(ole_hr))
+	{
+		OleUninitialize();
+		ole_hr = E_FAIL;
+	}
+
 	if (rc != CHANNEL_RC_OK)
 	{
 		uSize = 0;
@@ -4035,6 +4121,7 @@ BOOL is_set_by_instance(wfClipboard *clipboard)
 {
 	IDataObject *data_obj = NULL;
 	BOOL is_current;
+	HRESULT ole_hr;
 
 	if (!clipboard)
 		return FALSE;
@@ -4055,8 +4142,11 @@ BOOL is_set_by_instance(wfClipboard *clipboard)
 	}
 	if (!data_obj)
 		return FALSE;
+	ole_hr = OleInitialize(NULL);
 	is_current = OleIsCurrentClipboard(data_obj) == S_OK;
 	IDataObject_Release(data_obj);
+	if (SUCCEEDED(ole_hr))
+		OleUninitialize();
 	return is_current;
 }
 
@@ -4078,6 +4168,7 @@ BOOL wf_cliprdr_init(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 	if (!clipboard || !cliprdr)
 		return FALSE;
 
+	ZeroMemory(clipboard, sizeof(*clipboard));
 	clipboard->context = cliprdr;
 	clipboard->sync = FALSE;
 	clipboard->map_capacity = 32;
@@ -4109,15 +4200,25 @@ BOOL wf_cliprdr_init(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 		goto error;
 	clipboard->formatDataRespReceived = FALSE;
 
-	if (!(clipboard->data_obj_mutex = CreateMutex(NULL, FALSE, "data_obj_mutex")))
+	if (!(clipboard->data_obj_mutex = CreateMutex(NULL, FALSE, NULL)))
 		goto error;
 
 	if (!(clipboard->req_fevent = CreateEvent(NULL, TRUE, FALSE, NULL)))
 		goto error;
 	clipboard->req_f_received = FALSE;
 
+	if (!(clipboard->init_event = CreateEvent(NULL, TRUE, FALSE, NULL)))
+		goto error;
+
 	if (!(clipboard->thread = CreateThread(NULL, 0, cliprdr_thread_func, clipboard, 0, NULL)))
 		goto error;
+
+	if (WaitForSingleObject(clipboard->init_event, 5000) != WAIT_OBJECT_0 ||
+		!clipboard->init_ok || !clipboard->hwnd)
+	{
+		DEBUG_CLIPRDR("error: clipboard window init wait failed.");
+		goto error;
+	}
 
 	cliprdr->MonitorReady = wf_cliprdr_monitor_ready;
 	cliprdr->ServerCapabilities = wf_cliprdr_server_capabilities;
@@ -4138,39 +4239,66 @@ error:
 
 BOOL wf_cliprdr_uninit(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 {
+	BOOL shutdown_posted = FALSE;
+	HRESULT ole_hr;
+
 	if (!clipboard || !cliprdr)
 		return FALSE;
 
 	clipboard->copied = FALSE;
+	cliprdr->IsStopped = TRUE;
 	cliprdr->Custom = NULL;
 
-	/* discard all contexts in clipboard */
-	if (try_open_clipboard(clipboard->hwnd))
-	{
-		if (is_set_by_instance(clipboard) || is_file_descriptor_from_remote())
-		{
-			if (!EmptyClipboard())
-			{
-				DEBUG_CLIPRDR("EmptyClipboard failed with 0x%x", GetLastError());
-			}
-		}
-		if (!CloseClipboard())
-		{
-			// critical error!!!
-		}
-	}
-	else
-	{
-		DEBUG_CLIPRDR("OpenClipboard failed with 0x%x", GetLastError());
-	}
+	if (clipboard->formatDataRespEvent)
+		SetEvent(clipboard->formatDataRespEvent);
+	if (clipboard->req_fevent)
+		SetEvent(clipboard->req_fevent);
 
 	if (clipboard->hwnd)
-		PostMessage(clipboard->hwnd, WM_QUIT, 0, 0);
+	{
+		shutdown_posted = PostMessage(clipboard->hwnd, WM_CLIPRDR_MESSAGE, OLE_SHUTDOWN, 0);
+		if (!shutdown_posted)
+		{
+			DEBUG_CLIPRDR("PostMessage OLE_SHUTDOWN failed with 0x%x", GetLastError());
+			PostMessage(clipboard->hwnd, WM_QUIT, 0, 0);
+		}
+	}
 
 	if (clipboard->thread)
 	{
-		WaitForSingleObject(clipboard->thread, INFINITE);
+		if (!shutdown_posted || WaitForSingleObject(clipboard->thread, 5000) != WAIT_OBJECT_0)
+		{
+			PostThreadMessage(GetThreadId(clipboard->thread), WM_QUIT, 0, 0);
+			WaitForSingleObject(clipboard->thread, INFINITE);
+		}
 		CloseHandle(clipboard->thread);
+		clipboard->thread = NULL;
+	}
+
+	/* Fallback cleanup if the STA thread could not process OLE_SHUTDOWN. */
+	if (!shutdown_posted)
+	{
+		ole_hr = OleInitialize(NULL);
+		if (try_open_clipboard(clipboard->hwnd))
+		{
+			if (is_set_by_instance(clipboard) || is_file_descriptor_from_remote())
+			{
+				if (!EmptyClipboard())
+				{
+					DEBUG_CLIPRDR("EmptyClipboard failed with 0x%x", GetLastError());
+				}
+			}
+			if (!CloseClipboard())
+			{
+				// critical error!!!
+			}
+		}
+		else
+		{
+			DEBUG_CLIPRDR("OpenClipboard failed with 0x%x", GetLastError());
+		}
+		if (SUCCEEDED(ole_hr))
+			OleUninitialize();
 	}
 
 	if (clipboard->data_obj)
@@ -4178,6 +4306,21 @@ BOOL wf_cliprdr_uninit(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 		wf_destroy_file_obj(clipboard->data_obj);
 		clipboard->data_obj = NULL;
 	}
+
+	if (clipboard->hmem)
+	{
+		GlobalFree(clipboard->hmem);
+		clipboard->hmem = NULL;
+	}
+
+	if (clipboard->req_fdata)
+	{
+		free(clipboard->req_fdata);
+		clipboard->req_fdata = NULL;
+	}
+
+	if (clipboard->init_event)
+		CloseHandle(clipboard->init_event);
 
 	if (clipboard->formatDataRespEvent)
 		CloseHandle(clipboard->formatDataRespEvent);
@@ -4188,10 +4331,14 @@ BOOL wf_cliprdr_uninit(wfClipboard *clipboard, CliprdrClientContext *cliprdr)
 	if (clipboard->req_fevent)
 		CloseHandle(clipboard->req_fevent);
 
+	if (clipboard->hUser32)
+		FreeLibrary(clipboard->hUser32);
+
 	clear_file_array(clipboard);
 	wf_cliprdr_forget_served_file_lists(clipboard);
 	clear_format_map(clipboard);
 	free(clipboard->format_mappings);
+	ZeroMemory(clipboard, sizeof(*clipboard));
 	return TRUE;
 }
 
@@ -4334,4 +4481,14 @@ static BOOL wf_empty_cliprdr_on_sta(wfClipboard *clipboard_ctx, UINT32 connID)
 		return FALSE;
 	}
 	return wf_empty_clipboard_on_sta(clipboard_ctx, (IDataObject *)instance);
+}
+
+BOOL wf_cliprdr_ole_init(void)
+{
+	return SUCCEEDED(OleInitialize(NULL)) ? TRUE : FALSE;
+}
+
+void wf_cliprdr_ole_uninit(void)
+{
+	OleUninitialize();
 }

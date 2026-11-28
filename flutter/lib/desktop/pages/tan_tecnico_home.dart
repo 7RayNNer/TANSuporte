@@ -1,5 +1,7 @@
 // TAN! Suporte: janela principal do tecnico. Barra de titulo propria, menu lateral e as telas
 // (Acesso remoto, Favoritos, Configuracoes, Sobre) trocadas na mesma janela, sem as abas do RustDesk.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
@@ -26,8 +28,27 @@ class TanTecnicoHome extends StatefulWidget {
 class _TanTecnicoHomeState extends State<TanTecnicoHome>
     with TanStatusPolling {
   TanTela _tela = TanTela.acesso;
+  Timer? _erroTimer;
+  String _systemError = '';
 
   String get _versao => bind.mainGetBuildinOption(key: 'tan-versao');
+
+  @override
+  void initState() {
+    super.initState();
+    _erroTimer = periodic_immediate(const Duration(seconds: 1), () async {
+      final error = await bind.mainGetError();
+      if (mounted && _systemError != error) {
+        setState(() => _systemError = error);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _erroTimer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -55,6 +76,11 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
               ],
             ),
           ),
+          if (_systemError.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+              child: _bannerErro(context, _systemError),
+            ),
           Expanded(
             child: Padding(
               padding: const EdgeInsets.all(10),
@@ -67,6 +93,32 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
                 ],
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _bannerErro(BuildContext context, String erro) {
+    final c = TanCores.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: c.bad.withOpacity(0.10),
+        border: Border.all(color: c.bad.withOpacity(0.35)),
+        borderRadius: kTanRaioPeca,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: 1),
+            child: Icon(Icons.error_outline_rounded, size: 15, color: c.bad),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(translate(erro),
+                style: tanTexto(context, size: 12, cor: c.bad)),
           ),
         ],
       ),

@@ -646,6 +646,18 @@ pub async fn start_server(_is_server: bool) {
     crate::RendezvousMediator::start_all().await;
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+extern "C" fn cleanup_child_processes() {
+    // Runs inside atexit: avoid stdout/logging and use try_lock so teardown cannot deadlock.
+    if let Ok(mut children) = CHILD_PROCESS.try_lock() {
+        for child in children.iter_mut() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+        children.clear();
+    }
+}
+
 /// Start the host server that allows the remote peer to control the current machine.
 ///
 /// # Arguments
@@ -670,6 +682,13 @@ pub async fn start_server(is_server: bool, no_server: bool) {
     });
 
     if is_server {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static SERVER_STARTED: AtomicBool = AtomicBool::new(false);
+        if SERVER_STARTED.swap(true, Ordering::SeqCst) {
+            log::warn!("start_server(true) called more than once, ignoring");
+            return;
+        }
+        shutdown_hooks::add_shutdown_hook(cleanup_child_processes);
         crate::common::set_server_running(true);
         std::thread::spawn(move || {
             if let Err(err) = crate::ipc::start("") {

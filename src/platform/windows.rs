@@ -1508,16 +1508,41 @@ pub fn rename_exe_cmd(src_exe: &str, path: &str) -> ResultType<String> {
 }
 
 #[inline]
-pub fn remove_meta_toml_cmd(is_msi: bool, path: &str) -> String {
-    if is_msi && crate::is_custom_client() {
+pub fn remove_meta_toml_cmd(_is_msi: bool, path: &str) -> String {
+    if crate::is_custom_client() {
         format!(
             "
-        del /F /Q \"{path}\\meta.toml\"
+        if exist \"{path}\\meta.toml\" del /F /Q \"{path}\\meta.toml\"
         ",
         )
     } else {
         "".to_owned()
     }
+}
+
+fn uninstall_registry_version() -> (String, String, String, String) {
+    let tan_ver = crate::tan_update::versao();
+    let raw = if tan_ver != "0.0.0" {
+        tan_ver.strip_prefix('v').unwrap_or(tan_ver)
+    } else {
+        crate::VERSION
+    };
+    let clean_part = |part: Option<&str>| -> String {
+        part.and_then(|s| s.split('-').next())
+            .filter(|s| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or("0")
+            .to_owned()
+    };
+    let mut parts = raw.split('.');
+    let version_major = clean_part(parts.next());
+    let version_minor = clean_part(parts.next());
+    let version_build = clean_part(parts.next());
+    (
+        version_major,
+        version_minor,
+        version_build,
+        raw.replace('-', "."),
+    )
 }
 
 fn get_after_install(
@@ -1597,19 +1622,7 @@ pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> Res
     } else {
         exe = exe.replace(&_path, &path);
     }
-    let mut version_major = "0";
-    let mut version_minor = "0";
-    let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
-    if versions.len() > 0 {
-        version_major = versions[0];
-    }
-    if versions.len() > 1 {
-        version_minor = versions[1];
-    }
-    if versions.len() > 2 {
-        version_build = versions[2];
-    }
+    let (version_major, version_minor, version_build, version) = uninstall_registry_version();
     let app_name = crate::get_app_name();
 
     let current_exe = std::env::current_exe()?;
@@ -1727,6 +1740,7 @@ copy /Y \"{tmp_path}\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsoft\\Windows\
 chcp 65001
 md \"{path}\"
 {copy_exe}
+{remove_meta_toml}
 reg add {subkey} /f
 reg add {subkey} /f /v DisplayIcon /t REG_SZ /d \"{display_icon}\"
 reg add {subkey} /f /v DisplayName /t REG_SZ /d \"{app_name}\"
@@ -1754,7 +1768,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
     ",
         display_icon = shortcut_icon_location.as_deref().unwrap_or(exe.as_str()),
         nested_exe = escape_nested_cmd_ampersands(&exe),
-        version = crate::VERSION.replace("-", "."),
+        version = version,
         build_date = crate::BUILD_DATE,
         after_install = get_after_install(
             &exe,
@@ -1765,6 +1779,7 @@ copy /Y \"{tmp_path}\\Uninstall {app_name}.lnk\" \"{path}\\\"
         sleep = if debug { "timeout 300" } else { "" },
         dels = if debug { "" } else { &dels },
         copy_exe = copy_exe_cmd(&src_exe, &exe, &path)?,
+        remove_meta_toml = remove_meta_toml_cmd(false, &path),
         import_config = get_import_config(&exe),
     );
     run_cmds(cmds, debug, "install")?;
@@ -1965,9 +1980,10 @@ fn get_public_base_dir() -> PathBuf {
 
 #[inline]
 pub fn get_custom_client_staging_dir() -> PathBuf {
+    let app_name = crate::get_app_name();
     get_public_base_dir()
-        .join("RustDesk")
-        .join("RustDeskCustomClientStaging")
+        .join(&app_name)
+        .join(format!("{app_name}CustomClientStaging"))
 }
 
 /// Removes the custom client staging directory.
@@ -2782,16 +2798,25 @@ pub fn send_message_to_hnwd(
     return true;
 }
 
+fn split_logon_user(user: &str) -> (Option<Vec<u16>>, Vec<u16>) {
+    match user.split_once('\\') {
+        Some((domain, name)) => (
+            (!domain.is_empty() || !name.contains('@')).then(|| wide_string(domain)),
+            wide_string(name),
+        ),
+        None if user.contains('@') => (None, wide_string(user)),
+        None => (Some(wide_string("")), wide_string(user)),
+    }
+}
+
 pub fn get_logon_user_token(user: &str, pwd: &str) -> ResultType<HANDLE> {
-    let user_split = user.split("\\").collect::<Vec<&str>>();
-    let wuser = wide_string(user_split.get(1).unwrap_or(&user));
-    let wpc = wide_string(user_split.get(0).unwrap_or(&""));
+    let (wpc, wuser) = split_logon_user(user);
     let wpwd = wide_string(pwd);
     let mut ph_token: HANDLE = std::ptr::null_mut();
     let res = unsafe {
         LogonUserW(
             wuser.as_ptr(),
-            wpc.as_ptr(),
+            wpc.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
             wpwd.as_ptr(),
             LOGON32_LOGON_INTERACTIVE,
             LOGON32_PROVIDER_DEFAULT,
@@ -2963,9 +2988,7 @@ pub fn create_process_with_logon(user: &str, pwd: &str, exe: &str, arg: &str) ->
     ]);
 
     unsafe {
-        let user_split = user.split("\\").collect::<Vec<&str>>();
-        let wuser = wide_string(user_split.get(1).unwrap_or(&user));
-        let wpc = wide_string(user_split.get(0).unwrap_or(&""));
+        let (wpc, wuser) = split_logon_user(user);
         let wpwd = wide_string(pwd);
         let cmd = if arg.is_empty() {
             format!("\"{}\"", exe)
@@ -2983,7 +3006,7 @@ pub fn create_process_with_logon(user: &str, pwd: &str, exe: &str, arg: &str) ->
         if FALSE
             == CreateProcessWithLogonW(
                 wuser.as_ptr(),
-                wpc.as_ptr(),
+                wpc.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
                 wpwd.as_ptr(),
                 LOGON_WITH_PROFILE,
                 wexe.as_ptr(),
@@ -3441,20 +3464,7 @@ pub fn update_me(debug: bool) -> ResultType<()> {
     kill_process_by_pids(&app_exe_name, tray_pids)?;
     let is_service_running = is_self_service_running();
 
-    let mut version_major = "0";
-    let mut version_minor = "0";
-    let mut version_build = "0";
-    let versions: Vec<&str> = crate::VERSION.split(".").collect();
-    if versions.len() > 0 {
-        version_major = versions[0];
-    }
-    if versions.len() > 1 {
-        version_minor = versions[1];
-    }
-    if versions.len() > 2 {
-        version_build = versions[2];
-    }
-    let version = crate::VERSION.replace("-", ".");
+    let (version_major, version_minor, version_build, version) = uninstall_registry_version();
     let size = get_directory_size_kb(&path);
     let build_date = crate::BUILD_DATE;
     // Use the icon in the previous installation directory if possible.
@@ -3983,8 +3993,11 @@ pub fn try_remove_temp_update_files() {
         if let Ok(entry) = entry {
             let path = entry.path();
             if let Some(file_name) = path.file_name().and_then(|n| n.to_str()) {
-                // Match files like rustdesk-*.msi or rustdesk-*.exe
-                if file_name.starts_with("rustdesk-")
+                // Match files like rustdesk-*.msi/.exe or TAN-Suporte-*.exe/.msi
+                let is_temp_installer = file_name.starts_with("rustdesk-")
+                    || file_name.starts_with("TAN-Suporte-")
+                    || file_name.starts_with("TAN-Suporte-Tecnico-");
+                if is_temp_installer
                     && (file_name.ends_with(".msi") || file_name.ends_with(".exe"))
                 {
                     // Skip files modified within the last hour to avoid deleting files being downloaded
@@ -4050,7 +4063,7 @@ pub fn message_box(text: &str) {
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect::<Vec<u16>>();
-    let caption = "RustDesk Output"
+    let caption = "TAN! Suporte"
         .encode_utf16()
         .chain(std::iter::once(0))
         .collect::<Vec<u16>>();

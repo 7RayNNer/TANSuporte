@@ -2,7 +2,14 @@
 //
 // Cada release tem a tag `tan-vX.Y.Z` e os exes `TAN-Suporte-X.Y.Z.exe` (cliente) e
 // `TAN-Suporte-Tecnico-X.Y.Z.exe`. A versao deste build vem de TAN_VERSAO (sem o `tan-v`).
-use hbb_common::{bail, log, ResultType};
+use hbb_common::{
+    bail,
+    config::Config,
+    get_version_number, log,
+    proxy::{Proxy, ProxyScheme},
+    ResultType,
+};
+use std::{collections::HashMap, time::Duration};
 
 // Se o repositorio mudar de dono (ex.: transferido ao Natanaelgpi), trocar aqui: o download so
 // e aceito de github.com/REPO_DONO/REPO_NOME (updater.rs).
@@ -27,10 +34,54 @@ fn nome_exe() -> &'static str {
     }
 }
 
-/// Consulta a release mais nova e grava em SOFTWARE_UPDATE_URL a pagina dela
-/// (`.../releases/tag/tan-vX.Y.Z`), ou vazio se ja estiver em dia. Bloqueante.
-pub fn verificar() -> ResultType<()> {
-    let client = crate::hbbs_http::create_http_client_with_url_strict(RELEASE_MAIS_NOVA)?;
+fn http_client() -> ResultType<reqwest::blocking::Client> {
+    let mut builder = reqwest::blocking::Client::builder()
+        .no_proxy()
+        .use_rustls_tls()
+        .timeout(Duration::from_secs(15));
+    if let Some(conf) = Config::get_socks() {
+        if let Ok(proxy) = Proxy::from_conf(&conf, None) {
+            let proxy_setup = match &proxy.intercept {
+                ProxyScheme::Http { host, .. } => reqwest::Proxy::all(format!("http://{}", host)),
+                ProxyScheme::Https { host, .. } => reqwest::Proxy::all(format!("https://{}", host)),
+                ProxyScheme::Socks5 { addr, .. } => reqwest::Proxy::all(format!("socks5://{}", addr)),
+            };
+            if let Ok(mut p) = proxy_setup {
+                if let Some(auth) = proxy.intercept.maybe_auth() {
+                    if !auth.username().is_empty() && !auth.password().is_empty() {
+                        p = p.basic_auth(auth.username(), auth.password());
+                    }
+                }
+                builder = builder.proxy(p);
+            }
+        }
+    }
+    Ok(builder.build()?)
+}
+
+fn set_update_url(url: String) {
+    if let Ok(mut guard) = crate::common::SOFTWARE_UPDATE_URL.lock() {
+        *guard = url;
+    }
+}
+
+#[allow(unused_variables)]
+fn push_update_event(url: &str, status: &str, error: &str) {
+    #[cfg(feature = "flutter")]
+    {
+        let mut m = HashMap::new();
+        m.insert("name", "check_software_update_finish");
+        m.insert("url", url);
+        m.insert("status", status);
+        m.insert("error", error);
+        if let Ok(data) = serde_json::to_string(&m) {
+            let _ = crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, data);
+        }
+    }
+}
+
+fn verificar_remoto() -> ResultType<Option<String>> {
+    let client = http_client()?;
     let resp = client
         .get(RELEASE_MAIS_NOVA)
         .header("User-Agent", "TAN-Suporte")
@@ -45,23 +96,40 @@ pub fn verificar() -> ResultType<()> {
     let Some(nova) = tag.strip_prefix(PREFIXO_TAG) else {
         bail!("tag inesperada: {}", tag);
     };
-    let tem_nova = hbb_common::get_version_number(nova) > hbb_common::get_version_number(versao());
+    let tem_nova = get_version_number(nova) > get_version_number(versao());
     log::info!("TAN update: atual {}, release {}", versao(), nova);
     if tem_nova {
-        #[cfg(feature = "flutter")]
-        {
-            let mut m = std::collections::HashMap::new();
-            m.insert("name", "check_software_update_finish");
-            m.insert("url", pagina);
-            if let Ok(data) = serde_json::to_string(&m) {
-                let _ = crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, data);
-            }
-        }
-        *crate::common::SOFTWARE_UPDATE_URL.lock().unwrap() = pagina.to_owned();
+        Ok(Some(pagina.to_owned()))
     } else {
-        *crate::common::SOFTWARE_UPDATE_URL.lock().unwrap() = String::new();
+        Ok(None)
     }
-    Ok(())
+}
+
+/// Consulta a release mais nova e grava em SOFTWARE_UPDATE_URL a pagina dela
+/// (`.../releases/tag/tan-vX.Y.Z`), ou vazio se ja estiver em dia. Bloqueante.
+pub fn verificar() -> ResultType<()> {
+    if versao() == "0.0.0" {
+        set_update_url(String::new());
+        push_update_event("", "dev", "");
+        log::info!("TAN update: skipped for dev build 0.0.0");
+        return Ok(());
+    }
+    match verificar_remoto() {
+        Ok(Some(pagina)) => {
+            set_update_url(pagina.clone());
+            push_update_event(&pagina, "available", "");
+            Ok(())
+        }
+        Ok(None) => {
+            set_update_url(String::new());
+            push_update_event("", "up_to_date", "");
+            Ok(())
+        }
+        Err(err) => {
+            push_update_event("", "error", &err.to_string());
+            Err(err)
+        }
+    }
 }
 
 /// Endereco do exe da release, a partir da pagina gravada por [`verificar`].

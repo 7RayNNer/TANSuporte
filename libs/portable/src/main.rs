@@ -291,9 +291,12 @@ fn main() -> Result<(), String> {
 
     let mut ui = false;
     let reader = BinaryReader::new()?;
+    let extract_dir = dirs::data_local_dir().map(|dir| dir.join(app_dir_name(&reader.exe)));
+    #[cfg(windows)]
+    let _setup_guard = extract_dir.as_deref().and_then(win::lock_extraction_dir);
     if let Some(exe) = setup(
         reader,
-        None,
+        extract_dir,
         click_setup || args.contains(&"--silent-install".to_owned()),
         &args,
         &mut ui,
@@ -310,11 +313,81 @@ fn main() -> Result<(), String> {
 
 #[cfg(windows)]
 mod win {
-    use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
+    use std::{
+        ffi::{c_void, OsStr},
+        fs,
+        os::windows::{ffi::OsStrExt, process::CommandExt},
+        path::Path,
+        process::Command,
+    };
+    use winapi::shared::{
+        minwindef::{BOOL, DWORD, FALSE},
+        ntdef::HANDLE,
+    };
+
+    const INFINITE_WAIT: DWORD = 0xFFFF_FFFF;
+    const WAIT_OBJECT_0_VAL: DWORD = 0;
+    const WAIT_ABANDONED_VAL: DWORD = 0x0000_0080;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn CreateMutexW(
+            lpMutexAttributes: *mut c_void,
+            bInitialOwner: BOOL,
+            lpName: *const u16,
+        ) -> HANDLE;
+        fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD) -> DWORD;
+        fn ReleaseMutex(hMutex: HANDLE) -> BOOL;
+        fn CloseHandle(hObject: HANDLE) -> BOOL;
+    }
+
+    pub(super) struct SetupMutexGuard(HANDLE);
+
+    impl Drop for SetupMutexGuard {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                unsafe {
+                    ReleaseMutex(self.0);
+                    CloseHandle(self.0);
+                }
+            }
+        }
+    }
+
+    fn fnv1a64(bytes: &[u8]) -> u64 {
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        for &b in bytes {
+            hash ^= b as u64;
+            hash = hash.wrapping_mul(0x0100_0000_01b3);
+        }
+        hash
+    }
+
+    pub(super) fn lock_extraction_dir(dir: &Path) -> Option<SetupMutexGuard> {
+        let normalized = dir.to_string_lossy().to_lowercase();
+        let name = format!("Local\\tan_portable_{:016x}", fnv1a64(normalized.as_bytes()));
+        let wide: Vec<u16> = OsStr::new(&name)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null_mut(), FALSE, wide.as_ptr());
+            if handle.is_null() {
+                return None;
+            }
+            let wait = WaitForSingleObject(handle, INFINITE_WAIT);
+            if wait == WAIT_OBJECT_0_VAL || wait == WAIT_ABANDONED_VAL {
+                Some(SetupMutexGuard(handle))
+            } else {
+                CloseHandle(handle);
+                None
+            }
+        }
+    }
 
     // Used for privacy mode(magnifier impl).
     pub const RUNTIME_BROKER_EXE: &'static str = "C:\\Windows\\System32\\RuntimeBroker.exe";
-    pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_rustdesk.exe";
+    pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_tansuporte.exe";
 
     pub(super) fn copy_runtime_broker(dir: &Path) {
         let src = RUNTIME_BROKER_EXE;
@@ -330,7 +403,7 @@ mod win {
             }
         }
         let _allow_err = Command::new("taskkill")
-            .args(&["/F", "/IM", "RuntimeBroker_rustdesk.exe"])
+            .args(&["/F", "/IM", WIN_TOPMOST_INJECTED_PROCESS_EXE])
             .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
             .output();
         let _allow_err = std::fs::copy(src, &format!("{}\\{}", dir.to_string_lossy(), tgt));

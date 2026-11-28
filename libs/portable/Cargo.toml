@@ -28,7 +28,8 @@ native-windows-gui = {version = "1.0", default-features = false, features = ["an
 [package.metadata.winres]
 LegalCopyright = "TAN! - baseado no RustDesk (AGPL-3.0)"
 ProductName = "TAN! Suporte"
-OriginalFilename = "rustdesk.exe"
+OriginalFilename = "TANSuporte.exe"
+InternalName = "TANSuporte"
 FileDescription = "TAN! Suporte - acesso remoto"
 #ProductVersion = ""
 

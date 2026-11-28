@@ -31,8 +31,8 @@ jobs:
       fail-fast: false
       matrix:
         variante:
-          - { nome: cliente, exe: TAN-Suporte }
-          - { nome: tecnico, exe: TAN-Suporte-Tecnico }
+          - { nome: cliente, exe: TAN-Suporte, app: TANSuporte }
+          - { nome: tecnico, exe: TAN-Suporte-Tecnico, app: TANSuporteTecnico }
     env:
       GH_TOKEN: ${{ github.token }}
       TAN_PASTA_SUFIXO: ${{ matrix.variante.nome == 'tecnico' && '-tecnico' || '' }}
@@ -94,9 +94,9 @@ jobs:
           Pop-Location
           # pasta final: a do build base, com a interface nova por cima
           Copy-Item -Recurse base rustdesk
-          Remove-Item rustdesk/TANSuporte.exe
+          Remove-Item rustdesk/TANSuporte.exe, rustdesk/TANSuporteTecnico.exe -ErrorAction SilentlyContinue
           Copy-Item -Recurse -Force flutter/build/windows/x64/runner/Release/* rustdesk/
-          Move-Item rustdesk/rustdesk.exe rustdesk/TANSuporte.exe
+          Move-Item rustdesk/rustdesk.exe rustdesk/${{ matrix.variante.app }}.exe
           Copy-Item -Force base/librustdesk.dll rustdesk/librustdesk.dll
 
       - name: find Runner.res
@@ -122,7 +122,7 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/TANSuporte.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/${{ matrix.variante.app }}.exe
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/${{ matrix.variante.exe }}-ui.exe

@@ -38,9 +38,9 @@ jobs:
       matrix:
         variante:
           # cliente: so recebe conexao, tela simples (tan_cliente_home.dart)
-          - { nome: cliente, tan-cliente: "1", exe: TAN-Suporte }
+          - { nome: cliente, tan-cliente: "1", exe: TAN-Suporte, app: TANSuporte }
           # tecnico: app completo, para quem acessa
-          - { nome: tecnico, tan-cliente: "", exe: TAN-Suporte-Tecnico }
+          - { nome: tecnico, tan-cliente: "", exe: TAN-Suporte-Tecnico, app: TANSuporteTecnico }
     env:
       TARGET: x86_64-pc-windows-msvc
       VCPKG_TRIPLET: x64-windows-static
@@ -57,11 +57,17 @@ jobs:
       - name: Checkout source code
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
 
-      # tag tan-vX.Y.Z -> TAN_VERSAO=X.Y.Z (lida no build por src/tan_update.rs); sem tag, 0.0.0
+      # tag tan-vX.Y.Z -> TAN_VERSAO=X.Y.Z (lida no build por src/tan_update.rs); em workflow_dispatch usa a ultima tag tan-v* ou 0.0.0
       - name: Versao TAN
         shell: bash
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/tan-v* ]]; then v="${GITHUB_REF_NAME#tan-v}"; else v="0.0.0"; fi
+          if [[ "$GITHUB_REF" == refs/tags/tan-v* ]]; then
+            v="${GITHUB_REF_NAME#tan-v}"
+          else
+            git fetch --tags --quiet || true
+            tag=$(git describe --tags --match "tan-v*" --abbrev=0 2>/dev/null || git tag -l "tan-v*" --sort=-v:refname | head -n1 || true)
+            if [[ -n "$tag" ]]; then v="${tag#tan-v}"; else v="0.0.0"; fi
+          fi
           echo "TAN_VERSAO=$v" >> "$GITHUB_ENV"
           echo "TAN_VERSAO=$v"
 
@@ -135,7 +141,7 @@ jobs:
           mv ./flutter/build/windows/x64/runner/Release ./rustdesk
           # TAN! Suporte: o exe principal tem o nome do APP_NAME; a instalacao cria o atalho e o
           # servico para TANSuporte.exe e so a atualizacao renomeia (rename_exe_cmd).
-          mv ./rustdesk/rustdesk.exe ./rustdesk/TANSuporte.exe
+          mv ./rustdesk/rustdesk.exe ./rustdesk/${{ matrix.variante.app }}.exe
 
           Invoke-WebRequest -Uri https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip -OutFile usbmmidd_v2.zip
           Expand-Archive usbmmidd_v2.zip -DestinationPath .
@@ -162,7 +168,7 @@ jobs:
           sed -i '/dpiAware/d' res/manifest.xml
           pushd ./libs/portable
           pip3 install -r requirements.txt
-          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/TANSuporte.exe
+          python3 ./generate.py -f ../../rustdesk/ -o . -e ../../rustdesk/${{ matrix.variante.app }}.exe
           popd
           mkdir -p ./SignOutput
           mv ./target/release/rustdesk-portable-packer.exe ./SignOutput/${{ matrix.variante.exe }}-${{ env.TAN_VERSAO }}.exe

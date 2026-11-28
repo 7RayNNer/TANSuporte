@@ -3024,7 +3024,11 @@ int versionCmp(String v1, String v2) {
 String getWindowName({WindowType? overrideType}) {
   // TAN! Suporte: nome de exibicao; o APP_NAME interno (TANSuporte) segue em caminhos e servico.
   final appName = bind.mainGetAppNameSync();
-  final name = appName == "TANSuporte" ? "TAN! Suporte" : appName;
+  final name = appName == "TANSuporte"
+      ? "TAN! Suporte"
+      : appName == "TANSuporteTecnico"
+          ? "TAN! Suporte Técnico"
+          : appName;
   switch (overrideType ?? kWindowType) {
     case WindowType.Main:
       return name;
@@ -4068,7 +4072,10 @@ void earlyAssert() {
 void checkUpdate() {
   if (!isWeb) {
     // TAN! Suporte: o cliente personalizado tambem procura versao nova (releases da TAN).
-    if (!bind.isCustomClient() || bind.mainGetAppNameSync() == 'TANSuporte') {
+    final appName = bind.mainGetAppNameSync();
+    if (!bind.isCustomClient() ||
+        appName == 'TANSuporte' ||
+        appName == 'TANSuporteTecnico') {
       platformFFI.registerEventHandler(
           kCheckSoftwareUpdateFinish, kCheckSoftwareUpdateFinish,
           (Map<String, dynamic> evt) async {

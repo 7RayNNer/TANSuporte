@@ -2605,11 +2605,7 @@ impl<T: InvokeUiSession> Remote<T> {
                 if matches!(&clip, clipboard::ClipboardFile::FormatList { .. }) {
                     self.initial_clipboard_pending = false;
                 }
-                let _ = ContextSend::proc(|context| -> ResultType<()> {
-                    context
-                        .server_clip_file(self.client_conn_id, clip)
-                        .map_err(|e| e.into())
-                });
+                ContextSend::enqueue_server_clip_file(self.client_conn_id, clip);
             }
             #[cfg(feature = "unix-file-copy-paste")]
             if crate::is_support_file_copy_paste_num(self.handler.lc.read().unwrap().version) {

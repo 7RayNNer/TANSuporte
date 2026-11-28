@@ -585,6 +585,9 @@ pub mod server {
         let mut spf = Duration::from_millis(last_timeout_ms as _);
         let mut first_frame_captured = false;
         let mut dxgi_failed_times = 0;
+        let mut gdi_failed_times = 0usize;
+        let mut display_retry_times = 0usize;
+        const MAX_DISPLAY_RETRY: usize = 30;
         let mut display_width = 0;
         let mut display_height = 0;
         loop {
@@ -598,16 +601,42 @@ pub mod server {
                 let current_display = (*para).current_display;
                 let timeout_ms = (*para).timeout_ms;
                 if c.is_none() {
-                    let Ok(mut displays) = display_service::try_get_displays() else {
-                        log::error!("Failed to get displays");
-                        *EXIT.lock().unwrap() = true;
-                        return;
+                    let mut displays = match display_service::try_get_displays() {
+                        Ok(displays) if displays.len() > current_display => {
+                            display_retry_times = 0;
+                            displays
+                        }
+                        Ok(displays) => {
+                            if crate::platform::windows::desktop_changed() {
+                                crate::platform::try_change_desktop();
+                            }
+                            display_retry_times += 1;
+                            if display_retry_times > MAX_DISPLAY_RETRY {
+                                log::error!(
+                                    "Invalid display index:{}, len:{}",
+                                    current_display,
+                                    displays.len()
+                                );
+                                *EXIT.lock().unwrap() = true;
+                                return;
+                            }
+                            std::thread::sleep(Duration::from_millis(200));
+                            continue;
+                        }
+                        Err(err) => {
+                            if crate::platform::windows::desktop_changed() {
+                                crate::platform::try_change_desktop();
+                            }
+                            display_retry_times += 1;
+                            if display_retry_times > MAX_DISPLAY_RETRY {
+                                log::error!("Failed to get displays: {:?}", err);
+                                *EXIT.lock().unwrap() = true;
+                                return;
+                            }
+                            std::thread::sleep(Duration::from_millis(200));
+                            continue;
+                        }
                     };
-                    if displays.len() <= current_display {
-                        log::error!("Invalid display index:{}", current_display);
-                        *EXIT.lock().unwrap() = true;
-                        return;
-                    }
                     let display = displays.remove(current_display);
                     display_width = display.width();
                     display_height = display.height();
@@ -688,6 +717,7 @@ pub mod server {
                             utils::increase_counter(shmem.as_ptr().add(ADDR_CAPTURE_FRAME_COUNTER));
                             first_frame_captured = true;
                             dxgi_failed_times = 0;
+                            gdi_failed_times = 0;
                         }
                         Frame::Texture(_) => {
                             // should not happen
@@ -706,10 +736,18 @@ pub mod server {
                             if c.as_ref().map(|c| c.is_gdi()) == Some(false) {
                                 // nog gdi
                                 dxgi_failed_times += 1;
-                            }
-                            if dxgi_failed_times > MAX_DXGI_FAIL_TIME {
-                                c = None;
-                                shmem.write(ADDR_CAPTURE_WOULDBLOCK, &utils::i32_to_vec(FALSE));
+                                if dxgi_failed_times > MAX_DXGI_FAIL_TIME {
+                                    c = None;
+                                    shmem.write(ADDR_CAPTURE_WOULDBLOCK, &utils::i32_to_vec(FALSE));
+                                    std::thread::sleep(spf);
+                                }
+                            } else {
+                                gdi_failed_times += 1;
+                                if gdi_failed_times > MAX_DXGI_FAIL_TIME {
+                                    gdi_failed_times = 0;
+                                    c = None;
+                                    shmem.write(ADDR_CAPTURE_WOULDBLOCK, &utils::i32_to_vec(FALSE));
+                                }
                                 std::thread::sleep(spf);
                             }
                         } else {
@@ -847,9 +885,121 @@ pub mod client {
     }
 
     fn has_running_portable_service_process() -> bool {
-        let app_exe = format!("{}.exe", crate::get_app_name().to_lowercase());
-        !crate::platform::get_pids_of_process_with_first_arg(&app_exe, "--portable-service")
-            .is_empty()
+        let app_exe = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_lowercase()))
+            .unwrap_or_else(|| format!("{}.exe", crate::get_app_name().to_lowercase()));
+        ["--portable-service", "--elevate", "--run-as-system"]
+            .iter()
+            .any(|arg| {
+                !crate::platform::get_pids_of_process_with_first_arg(&app_exe, arg).is_empty()
+            })
+    }
+
+    #[cfg(feature = "flutter")]
+    fn copy_file_if_changed(src_path: &Path, dst_path: &Path) -> ResultType<()> {
+        let needs_copy = match (std::fs::metadata(src_path), std::fs::metadata(dst_path)) {
+            (Ok(sm), Ok(dm)) => sm.len() != dm.len() || sm.modified().ok() != dm.modified().ok(),
+            _ => true,
+        };
+        if needs_copy {
+            std::fs::copy(src_path, dst_path)?;
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "flutter")]
+    fn copy_dir_for_logon_helper(src: &Path, dst: &Path) -> ResultType<()> {
+        std::fs::create_dir_all(dst)?;
+        for entry in std::fs::read_dir(src)? {
+            let entry = entry?;
+            let file_type = entry.file_type()?;
+            let src_path = entry.path();
+            let dst_path = dst.join(entry.file_name());
+            if file_type.is_dir() {
+                copy_dir_for_logon_helper(&src_path, &dst_path)?;
+            } else if file_type.is_file() {
+                copy_file_if_changed(&src_path, &dst_path)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[cfg(feature = "flutter")]
+    fn stage_flutter_logon_helper(exe_path: &Path) -> ResultType<Option<PathBuf>> {
+        use hbb_common::directories_next::UserDirs;
+        let Some(src_dir) = exe_path.parent() else {
+            return Ok(None);
+        };
+        let Some(exe_name) = exe_path.file_name() else {
+            return Ok(None);
+        };
+        // Non-elevated CreateProcessWithLogonW tokens cannot traverse another user's profile
+        // directory (e.g. %LOCALAPPDATA%\tansuporte), so stage runtime binaries in ProgramData.
+        let in_user_profile = UserDirs::new()
+            .map(|u| src_dir.starts_with(u.home_dir()))
+            .unwrap_or(false);
+        if !in_user_profile {
+            if let Err(err) =
+                set_path_permission(src_dir, FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0)
+            {
+                log::debug!(
+                    "Skipping ACL update for non-profile directory {:?}: {}",
+                    src_dir,
+                    err
+                );
+            }
+            return Ok(None);
+        }
+
+        let base_dir = crate::platform::user_accessible_folder()?;
+        let app_slug = crate::get_app_name().to_lowercase();
+        let candidates = [
+            base_dir.join(format!("{}_logon_helper", app_slug)),
+            base_dir.join(format!("{}_logon_helper_{}", app_slug, std::process::id())),
+        ];
+        let mut last_err = None;
+        for staged_dir in &candidates {
+            let stage_attempt = (|| -> ResultType<PathBuf> {
+                std::fs::create_dir_all(staged_dir)?;
+                for entry in std::fs::read_dir(src_dir)? {
+                    let entry = entry?;
+                    let file_type = entry.file_type()?;
+                    let name = entry.file_name();
+                    let src_path = entry.path();
+                    if file_type.is_dir()
+                        && name
+                            .to_str()
+                            .map(|s| s.eq_ignore_ascii_case("data"))
+                            .unwrap_or(false)
+                    {
+                        copy_dir_for_logon_helper(&src_path, &staged_dir.join(&name))?;
+                    } else if file_type.is_file() {
+                        let is_runtime_file = name == exe_name
+                            || src_path
+                                .extension()
+                                .and_then(|e| e.to_str())
+                                .map(|ext| {
+                                    matches!(
+                                        ext.to_ascii_lowercase().as_str(),
+                                        "dll" | "dat" | "manifest"
+                                    )
+                                })
+                                .unwrap_or(false);
+                        if is_runtime_file {
+                            copy_file_if_changed(&src_path, &staged_dir.join(&name))?;
+                        }
+                    }
+                }
+                set_path_permission(staged_dir, FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0)?;
+                Ok(staged_dir.join(exe_name))
+            })();
+            match stage_attempt {
+                Ok(staged_exe) => return Ok(Some(staged_exe)),
+                Err(err) => last_err = Some(err),
+            }
+        }
+        Err(last_err.unwrap_or_else(|| anyhow!("Failed to stage portable service logon helper")))
     }
 
     #[inline]
@@ -1098,13 +1248,14 @@ pub mod client {
                     let mut exe = std::env::current_exe()?.to_string_lossy().to_string();
                     #[cfg(feature = "flutter")]
                     {
-                        if let Some(dir) = Path::new(&exe).parent() {
-                            if let Err(err) = set_path_permission(
-                                Path::new(dir),
-                                FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0,
-                            ) {
+                        match stage_flutter_logon_helper(Path::new(&exe)) {
+                            Ok(Some(staged_exe)) => {
+                                exe = staged_exe.to_string_lossy().to_string();
+                            }
+                            Ok(None) => {}
+                            Err(err) => {
                                 clear_runtime_shmem_state();
-                                bail!("Failed to set permission of {:?}: {}", dir, err);
+                                bail!("Failed to prepare logon helper for {:?}: {}", exe, err);
                             }
                         }
                     }
@@ -1380,10 +1531,12 @@ pub mod client {
                                     log::info!("Got portable service ipc connection");
                                     let rx_clone = rx.clone();
                                     tokio::spawn(async move {
+                                        const ZERO_CONN_GRACE: Duration = Duration::from_secs(15);
                                         let mut stream = stream;
                                         let postfix = postfix.to_owned();
                                         let mut timer = crate::rustdesk_interval(tokio::time::interval(Duration::from_secs(1)));
                                         let mut nack = 0;
+                                        let mut zero_conn_since: Option<std::time::Instant> = None;
                                         let mut rx = rx_clone.lock().await;
                                         loop {
                                             tokio::select! {
@@ -1414,7 +1567,15 @@ pub mod client {
                                                                         .iter()
                                                                         .filter(|c| c.conn_type == crate::server::AuthConnType::Remote)
                                                                         .count();
-                                                                    stream.send(&Data::DataPortableService(ConnCount(Some(remote_count)))).await.ok();
+                                                                    if remote_count > 0 {
+                                                                        zero_conn_since = None;
+                                                                        stream.send(&Data::DataPortableService(ConnCount(Some(remote_count)))).await.ok();
+                                                                    } else {
+                                                                        let zero_since = zero_conn_since.get_or_insert_with(std::time::Instant::now);
+                                                                        if zero_since.elapsed() >= ZERO_CONN_GRACE {
+                                                                            stream.send(&Data::DataPortableService(ConnCount(Some(0)))).await.ok();
+                                                                        }
+                                                                    }
                                                                 }
                                                             },
                                                             WillClose => {
@@ -1575,6 +1736,10 @@ pub mod client {
 
     pub fn running() -> bool {
         RUNNING.lock().unwrap().clone()
+    }
+
+    pub(crate) fn starting() -> bool {
+        STARTING.lock().unwrap().clone()
     }
 }
 
