@@ -3160,8 +3160,11 @@ Future<bool> canBeBlocked() async {
   // Check local settings
   var accessMode = await bind.mainGetOption(key: kOptionAccessMode);
   var isCustomAccessMode = accessMode != 'full' && accessMode != 'view';
-  var option = option2bool(kOptionAllowRemoteConfigModification,
-      await bind.mainGetOption(key: kOptionAllowRemoteConfigModification));
+  final rawOption =
+      await bind.mainGetOption(key: kOptionAllowRemoteConfigModification);
+  final option = !bind.isIncomingOnly()
+      ? rawOption != 'N'
+      : option2bool(kOptionAllowRemoteConfigModification, rawOption);
   return accessMode == 'view' || (isCustomAccessMode && !option);
 }
 
@@ -3199,11 +3202,13 @@ Widget buildRemoteBlock(
           preventMouseKeyBuilder(child: child, block: block.value),
           // mask block click, cm not block click and still use check_click_time to avoid block local click
           if (mask)
-            Offstage(
-                offstage: !block.value,
-                child: Container(
-                  color: Colors.black.withOpacity(0.5),
-                )),
+            Positioned.fill(
+              child: Offstage(
+                  offstage: !block.value,
+                  child: Container(
+                    color: Colors.black.withOpacity(0.5),
+                  )),
+            ),
         ]),
       ));
 }

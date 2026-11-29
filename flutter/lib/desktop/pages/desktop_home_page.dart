@@ -62,17 +62,9 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     super.build(context);
     final isIncomingOnly = bind.isIncomingOnly();
     if (!isIncomingOnly) {
-      return _buildBlock(child: const TanTecnicoHome());
+      return TanTecnicoHome(block: _block);
     }
-    return _buildBlock(
-        child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        buildLeftPane(context),
-        if (!isIncomingOnly) const VerticalDivider(width: 1),
-        if (!isIncomingOnly) Expanded(child: buildRightPane(context)),
-      ],
-    ));
+    return buildLeftPane(context);
   }
 
   Widget _buildBlock({required Widget child}) {
@@ -86,6 +78,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
     if (isIncomingOnly) {
       return TanClienteHome(
           contentKey: _childKey,
+          block: _block,
           onLayoutChanged: () => Future.delayed(
               Duration(milliseconds: 300), () => _updateWindowSize()));
     }

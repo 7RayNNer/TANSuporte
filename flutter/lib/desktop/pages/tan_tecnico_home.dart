@@ -19,7 +19,9 @@ import 'package:url_launcher/url_launcher_string.dart';
 enum TanTela { acesso, favoritos, configuracoes, sobre }
 
 class TanTecnicoHome extends StatefulWidget {
-  const TanTecnicoHome({Key? key}) : super(key: key);
+  const TanTecnicoHome({Key? key, required this.block}) : super(key: key);
+
+  final RxBool block;
 
   @override
   State<TanTecnicoHome> createState() => _TanTecnicoHomeState();
@@ -76,20 +78,32 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
               ],
             ),
           ),
-          if (_systemError.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-              child: _bannerErro(context, _systemError),
-            ),
           Expanded(
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Row(
+            child: buildRemoteBlock(
+              block: widget.block,
+              mask: true,
+              use: canBeBlocked,
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(width: 200, child: _menu(context)),
-                  const SizedBox(width: 10),
-                  Expanded(child: TanPainel(child: _conteudo())),
+                  if (_systemError.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                      child: _bannerErro(context, _systemError),
+                    ),
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(width: 200, child: _menu(context)),
+                          const SizedBox(width: 10),
+                          Expanded(child: TanPainel(child: _conteudo())),
+                        ],
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -206,6 +220,14 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
                       onTap: () => bind.mainUpdateTemporaryPassword()),
                 ],
               ),
+            ),
+          ],
+          if (!bind.mainIsInstalled()) ...[
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TanLink('Instalar neste computador',
+                  onTap: () => bind.mainGotoInstall()),
             ),
           ],
         ],

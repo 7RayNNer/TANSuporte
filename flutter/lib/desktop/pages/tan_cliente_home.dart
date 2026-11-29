@@ -11,16 +11,21 @@ import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
+import 'package:get/get.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
 
 class TanClienteHome extends StatefulWidget {
   const TanClienteHome(
-      {Key? key, required this.contentKey, required this.onLayoutChanged})
+      {Key? key,
+      required this.contentKey,
+      required this.block,
+      required this.onLayoutChanged})
       : super(key: key);
 
   /// Chave do conteudo medido para ajustar o tamanho da janela.
   final GlobalKey contentKey;
+  final RxBool block;
   final VoidCallback onLayoutChanged;
 
   @override
@@ -92,18 +97,29 @@ class _TanClienteHomeState extends State<TanClienteHome>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               TanBarraTitulo(maximizar: false, onFechar: _fechar),
-              if (_systemError.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
-                  child: _bannerErro(context, _systemError),
-                ),
-              Padding(
-                padding: const EdgeInsets.all(10),
-                child: TanPainel(
-                  padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
-                  child: Consumer<ServerModel>(
-                    builder: (context, model, _) => _corpo(context, model),
-                  ),
+              buildRemoteBlock(
+                block: widget.block,
+                mask: true,
+                use: canBeBlocked,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_systemError.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+                        child: _bannerErro(context, _systemError),
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.all(10),
+                      child: TanPainel(
+                        padding: const EdgeInsets.fromLTRB(18, 18, 18, 14),
+                        child: Consumer<ServerModel>(
+                          builder: (context, model, _) =>
+                              _corpo(context, model),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

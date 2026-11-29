@@ -22,6 +22,9 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
     final ajustar =
         bind.mainGetUserDefaultOption(key: kOptionViewStyle) == 'adaptive';
     final abas = mainGetLocalBoolOptionSync(kOptionOpenNewConnInTabs);
+    final permitirConfigRemota =
+        bind.mainGetOptionSync(key: kOptionAllowRemoteConfigModification) !=
+            'N';
 
     permissao(String rotulo, String chave, {bool ultima = false}) => TanLinha(
           rotulo: rotulo,
@@ -109,6 +112,21 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
             const SizedBox(height: 26),
             const TanSubtitulo('Quando alguém acessar este computador'),
             const SizedBox(height: 6),
+            if (!bind.mainIsInstalled())
+              TanLinha(
+                rotulo: 'Serviço do Windows (acesso fixo e admin)',
+                direita: TanLink('Instalar',
+                    onTap: () => bind.mainGotoInstall()),
+              )
+            else
+              TanLinha(
+                rotulo: 'Serviço do Windows',
+                direita: Text('Instalado',
+                    style: tanTexto(context,
+                        size: 12.5,
+                        peso: FontWeight.w600,
+                        cor: TanCores.of(context).ok)),
+              ),
             TanLinha(
               rotulo: 'Senha fixa',
               direita: TanLink('Definir', onTap: () => setPasswordDialog()),
@@ -119,7 +137,19 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
                 kOptionEnableFileTransfer),
             permissao('Permitir área de transferência (copiar e colar)',
                 kOptionEnableClipboard),
-            permissao('Permitir áudio', kOptionEnableAudio, ultima: true),
+            permissao('Permitir áudio', kOptionEnableAudio),
+            TanLinha(
+              rotulo: 'Permitir alterar configurações durante acesso remoto',
+              ultima: true,
+              direita: TanChave(
+                valor: permitirConfigRemota,
+                onChanged: (v) async {
+                  await mainSetBoolOption(
+                      kOptionAllowRemoteConfigModification, v);
+                  setState(() {});
+                },
+              ),
+            ),
           ],
         ),
       ),

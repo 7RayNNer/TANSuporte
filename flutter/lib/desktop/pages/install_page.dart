@@ -195,10 +195,16 @@ class _InstallPageBodyState extends State<_InstallPageBody>
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const TanTitulo('Instalar acesso fixo', size: 15),
+                            TanTitulo(
+                                bind.isIncomingOnly()
+                                    ? 'Instalar acesso fixo'
+                                    : 'Instalar TAN! Suporte Técnico',
+                                size: 15),
                             const SizedBox(height: 10),
                             Text(
-                                'Depois de instalado, o técnico da TAN! acessa este computador mesmo sem ninguém por perto, usando uma senha fixa. Ele inicia junto com o Windows e se atualiza sozinho.',
+                                bind.isIncomingOnly()
+                                    ? 'Depois de instalado, o técnico da TAN! acessa este computador mesmo sem ninguém por perto, usando uma senha fixa. Ele inicia junto com o Windows e se atualiza sozinho.'
+                                    : 'Instala o serviço do Windows para iniciar junto com o sistema, liberar direitos de administrador no acesso remoto com senha fixa e atualizar sozinho.',
                                 style: tanTexto(context,
                                         size: 12.5, cor: c.textoVar)
                                     .copyWith(height: 1.5)),
