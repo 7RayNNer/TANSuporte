@@ -16,6 +16,8 @@ ThemeData tanTema(ThemeData t) {
   final bloco = escuro ? const Color(0xFF272A31) : const Color(0xFFD8E1ED);
   final linha = escuro ? const Color(0xFF363A43) : const Color(0xFFC7D6EB);
   final texto = escuro ? const Color(0xFFE3E5EA) : const Color(0xFF253047);
+  final textoVar = escuro ? const Color(0xFFA0A5AF) : const Color(0xFF556079);
+  final dica = escuro ? const Color(0xFF737884) : const Color(0xFF7A8499);
   final destaque = escuro ? const Color(0xFFC9CED8) : _azul;
   final sobreDestaque = escuro ? const Color(0xFF1B1F27) : Colors.white;
 
@@ -84,6 +86,48 @@ ThemeData tanTema(ThemeData t) {
       color: painel,
       shape: RoundedRectangleBorder(
           borderRadius: _raioBloco, side: BorderSide(color: linha)),
+    ),
+    dividerTheme: DividerThemeData(color: linha, thickness: 1, space: 1),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: MaterialStatePropertyAll(painel),
+        surfaceTintColor: const MaterialStatePropertyAll(Colors.transparent),
+        elevation: const MaterialStatePropertyAll(10),
+        padding: const MaterialStatePropertyAll(
+            EdgeInsets.symmetric(vertical: 6, horizontal: 6)),
+        side: MaterialStatePropertyAll(BorderSide(color: linha, width: 1)),
+        shape: const MaterialStatePropertyAll(RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(6)))),
+      ),
+    ),
+    menuButtonTheme: MenuButtonThemeData(
+      style: ButtonStyle(
+        foregroundColor: MaterialStateProperty.resolveWith(
+            (s) => s.contains(MaterialState.disabled) ? dica : texto),
+        iconColor: MaterialStateProperty.resolveWith(
+            (s) => s.contains(MaterialState.disabled) ? dica : textoVar),
+        overlayColor: MaterialStateProperty.resolveWith((s) =>
+            s.contains(MaterialState.hovered) ||
+                    s.contains(MaterialState.focused)
+                ? bloco
+                : Colors.transparent),
+        textStyle: const MaterialStatePropertyAll(TextStyle(
+            fontFamily: _fonte, fontSize: 13, fontWeight: FontWeight.w400)),
+        shape: MaterialStatePropertyAll(formaPeca),
+      ),
+    ),
+    radioTheme: RadioThemeData(
+      fillColor: MaterialStateProperty.resolveWith(
+          (s) => s.contains(MaterialState.selected) ? _laranja : textoVar),
+      overlayColor: MaterialStatePropertyAll(_laranja.withOpacity(0.12)),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: MaterialStateProperty.resolveWith((s) =>
+          s.contains(MaterialState.selected) ? _laranja : Colors.transparent),
+      checkColor: const MaterialStatePropertyAll(Colors.white),
+      side: BorderSide(color: textoVar, width: 1.5),
+      shape: const RoundedRectangleBorder(borderRadius: _raioPeca),
+      overlayColor: MaterialStatePropertyAll(_laranja.withOpacity(0.12)),
     ),
     tabBarTheme: t.tabBarTheme.copyWith(
       labelColor: destaque,

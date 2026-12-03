@@ -47,6 +47,7 @@ pub struct VRamEncoder {
     encoder: Encoder,
     pub format: DataFormat,
     ctx: EncodeContext,
+    is_amd: bool,
     bitrate: u32,
     last_frame_len: usize,
     same_bad_len_counter: usize,
@@ -81,6 +82,8 @@ impl EncoderApi for VRamEncoder {
                     Ok(encoder) => Ok(VRamEncoder {
                         encoder,
                         ctx,
+                        is_amd: config.feature.driver == Driver::AMF
+                            || config.device.vendor_id == 0x1002,
                         format: config.feature.data_format,
                         bitrate,
                         last_frame_len: 0,
@@ -123,7 +126,7 @@ impl EncoderApi for VRamEncoder {
             const MIN_BAD_LEN: usize = 100;
             const MAX_BAD_COUNTER: usize = 30;
             let this_frame_len = frames[0].data.len();
-            if self.ctx.f.driver == Driver::AMF
+            if self.is_amd
                 && this_frame_len < MIN_BAD_LEN
                 && this_frame_len == self.last_frame_len
             {

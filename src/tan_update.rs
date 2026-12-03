@@ -88,7 +88,7 @@ fn verificar_remoto() -> ResultType<Option<String>> {
         .header("Accept", "application/vnd.github+json")
         .send()?;
     if !resp.status().is_success() {
-        bail!("GitHub respondeu {}", resp.status());
+        bail!("Servidor de atualização respondeu {}", resp.status());
     }
     let json: serde_json::Value = serde_json::from_slice(&resp.bytes()?)?;
     let tag = json["tag_name"].as_str().unwrap_or_default();

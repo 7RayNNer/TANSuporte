@@ -66,6 +66,10 @@ impl TraitCapturer for Capturer {
     fn set_output_texture(&mut self, texture: bool) {
         self.inner.set_output_texture(texture);
     }
+
+    fn release_frame(&mut self) {
+        let _ = self.inner.release_frame();
+    }
 }
 
 pub struct PixelBuffer<'a> {

@@ -144,6 +144,8 @@ pub trait TraitCapturer {
 
     #[cfg(feature = "vram")]
     fn set_output_texture(&mut self, texture: bool);
+
+    fn release_frame(&mut self) {}
 }
 
 #[derive(Debug, Clone, Copy)]

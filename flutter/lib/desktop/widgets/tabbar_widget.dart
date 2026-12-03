@@ -10,6 +10,7 @@ import 'package:flutter/material.dart' hide TabBarTheme;
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/remote_page.dart';
+import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/desktop/pages/view_camera_page.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -522,8 +523,10 @@ class _DesktopTabState extends State<DesktopTab>
         if (stateGlobal.showTabBar.isTrue &&
             !(kUseCompatibleUiMode && isHideSingleItem())) {
           final showBottomDivider = _showTabBarBottomDivider(tabType);
-          return SizedBox(
+          final c = TanCores.of(context);
+          return Container(
             height: _kTabBarHeight,
+            color: c.painel,
             child: Column(
               children: [
                 SizedBox(
@@ -532,8 +535,10 @@ class _DesktopTabState extends State<DesktopTab>
                   child: _buildBar(),
                 ),
                 if (showBottomDivider)
-                  const Divider(
+                  Divider(
                     height: 1,
+                    thickness: 1,
+                    color: c.linha,
                   ),
               ],
             ),
@@ -647,10 +652,13 @@ class _DesktopTabState extends State<DesktopTab>
                         ),
                         Offstage(
                             offstage: !showTitle,
-                            child: const Text(
-                              "RustDesk",
-                              style: TextStyle(fontSize: 13),
-                            ).marginOnly(left: 2))
+                            child: Text(
+                              "TAN! Suporte",
+                              style: tanTexto(context,
+                                  size: 12.5,
+                                  peso: FontWeight.w700,
+                                  cor: TanCores.of(context).titulo),
+                            ).marginOnly(left: 4))
                       ]).marginOnly(
                         left: 5,
                         right: 10,
@@ -779,7 +787,8 @@ class WindowActionPanelState extends State<WindowActionPanel> {
               if (widget.showMinimize && !isMacOS)
                 ActionIcon(
                   message: 'Minimize',
-                  icon: IconFont.min,
+                  icon: Icons.remove_rounded,
+                  iconSize: 16,
                   onTap: () {
                     if (widget.isMainWindow) {
                       windowManager.minimize();
@@ -795,8 +804,9 @@ class WindowActionPanelState extends State<WindowActionPanel> {
                           ? 'Restore'
                           : 'Maximize',
                       icon: stateGlobal.isMaximized.isTrue
-                          ? IconFont.restore
-                          : IconFont.max,
+                          ? Icons.filter_none_rounded
+                          : Icons.crop_square_rounded,
+                      iconSize: stateGlobal.isMaximized.isTrue ? 13 : 15,
                       onTap: bind.isIncomingOnly() && isInHomePage()
                           ? null
                           : _toggleMaximize,
@@ -805,7 +815,8 @@ class WindowActionPanelState extends State<WindowActionPanel> {
               if (widget.showClose && !isMacOS)
                 ActionIcon(
                   message: 'Close',
-                  icon: IconFont.close,
+                  icon: Icons.close_rounded,
+                  iconSize: 16,
                   onTap: () async {
                     final res = await widget.onClose?.call() ?? true;
                     if (res) {
@@ -1100,6 +1111,9 @@ class _TabState extends State<_Tab> with RestorationMixin {
                   : widget.label.value,
               textAlign: TextAlign.center,
               style: TextStyle(
+                  fontFamily: kTanFonte,
+                  fontSize: 12.5,
+                  fontWeight: isSelected ? FontWeight.w600 : FontWeight.w400,
                   color: isSelected
                       ? MyTheme.tabbar(context).selectedTextColor
                       : MyTheme.tabbar(context).unSelectedTextColor),
@@ -1166,7 +1180,7 @@ class _TabState extends State<_Tab> with RestorationMixin {
                     border: Border(
                       bottom: BorderSide(
                         color: widget.selectedBorderColor!,
-                        width: 1,
+                        width: 2,
                       ),
                     ),
                   )
@@ -1327,7 +1341,8 @@ class AddButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return ActionIcon(
         message: 'New Connection',
-        icon: IconFont.add,
+        icon: Icons.add_rounded,
+        iconSize: 16,
         onTap: () => rustDeskWinManager.call(
             WindowType.Main, kWindowMainWindowOnTop, ""),
         isClose: false);
@@ -1463,28 +1478,28 @@ class TabbarTheme extends ThemeExtension<TabbarTheme> {
       required this.selectedTabBackgroundColor});
 
   static const light = TabbarTheme(
-      selectedTabIconColor: MyTheme.accent,
-      unSelectedTabIconColor: Color.fromARGB(255, 162, 203, 241),
-      selectedTextColor: Colors.black,
-      unSelectedTextColor: Color.fromARGB(255, 112, 112, 112),
-      selectedIconColor: Color.fromARGB(255, 26, 26, 26),
-      unSelectedIconColor: Color.fromARGB(255, 96, 96, 96),
-      dividerColor: Color.fromARGB(255, 238, 238, 238),
-      hoverColor: Colors.white54,
-      closeHoverColor: Colors.white,
-      selectedTabBackgroundColor: Colors.white54);
+      selectedTabIconColor: kTanLaranja,
+      unSelectedTabIconColor: Color(0xFF7A8499),
+      selectedTextColor: Color(0xFF1F3B73),
+      unSelectedTextColor: Color(0xFF556079),
+      selectedIconColor: Color(0xFF1F3B73),
+      unSelectedIconColor: Color(0xFF556079),
+      dividerColor: Color(0xFFC7D6EB),
+      hoverColor: Color(0xFFD8E1ED),
+      closeHoverColor: Color(0xFFCBD8EB),
+      selectedTabBackgroundColor: Color(0xFFE3EBF8));
 
   static const dark = TabbarTheme(
-      selectedTabIconColor: MyTheme.accent,
-      unSelectedTabIconColor: Color.fromARGB(255, 30, 65, 98),
-      selectedTextColor: Colors.white,
-      unSelectedTextColor: Color.fromARGB(255, 192, 192, 192),
-      selectedIconColor: Color.fromARGB(255, 192, 192, 192),
-      unSelectedIconColor: Color.fromARGB(255, 255, 255, 255),
-      dividerColor: Color.fromARGB(255, 64, 64, 64),
-      hoverColor: Colors.black26,
-      closeHoverColor: Colors.black,
-      selectedTabBackgroundColor: Colors.black26);
+      selectedTabIconColor: kTanLaranja,
+      unSelectedTabIconColor: Color(0xFF737884),
+      selectedTextColor: Color(0xFFE3E5EA),
+      unSelectedTextColor: Color(0xFFA0A5AF),
+      selectedIconColor: Color(0xFFE3E5EA),
+      unSelectedIconColor: Color(0xFFA0A5AF),
+      dividerColor: Color(0xFF363A43),
+      hoverColor: Color(0xFF272A31),
+      closeHoverColor: Color(0xFFC42B1C),
+      selectedTabBackgroundColor: Color(0xFF272A31));
 
   @override
   ThemeExtension<TabbarTheme> copyWith({

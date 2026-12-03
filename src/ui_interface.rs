@@ -1367,6 +1367,7 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
     #[cfg(not(feature = "flutter"))]
     let mut id = "".to_owned();
     let is_cm = crate::common::is_cm();
+    let mut reconnect_backoff_secs = 1u64;
 
     loop {
         if let Ok(mut c) = ipc::connect(1000, "").await {
@@ -1374,9 +1375,17 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
             loop {
                 tokio::select! {
                     res = c.next() => {
+                        if matches!(res, Ok(Some(_))) {
+                            reconnect_backoff_secs = 1;
+                        }
                         match res {
                             Err(err) => {
-                                log::error!("ipc connection closed: {}", err);
+                                hbb_common::throttled_log!(
+                                    std::time::Duration::from_secs(30),
+                                    error,
+                                    "ipc connection closed: {}",
+                                    err
+                                );
                                 if is_cm {
                                     crate::ui_cm_interface::quit_cm();
                                 }
@@ -1476,7 +1485,8 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
             #[cfg(feature = "flutter")]
             video_conn_count,
         };
-        sleep(1.).await;
+        sleep(reconnect_backoff_secs as f32).await;
+        reconnect_backoff_secs = (reconnect_backoff_secs * 2).min(15);
     }
 }
 

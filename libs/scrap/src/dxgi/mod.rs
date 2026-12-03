@@ -9,7 +9,7 @@ use winapi::{
         dxgi::*,
         dxgi1_2::*,
         dxgi1_6::*,
-        dxgiformat::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT},
+        dxgiformat::{DXGI_FORMAT, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R16G16B16A16_FLOAT},
         dxgitype::*,
         minwindef::{DWORD, FALSE, TRUE, UINT},
         ntdef::LONG,
@@ -48,6 +48,7 @@ enum FrameState {
     Idle,
     Acquired,
     Mapped,
+    MappedStaging,
 }
 
 pub struct Capturer {
@@ -57,6 +58,8 @@ pub struct Capturer {
     duplication: ComPtr<IDXGIOutputDuplication>,
     fastlane: bool,
     surface: ComPtr<IDXGISurface>,
+    staging_texture: ComPtr<ID3D11Texture2D>,
+    staging_desc: (u32, u32, DXGI_FORMAT),
     texture: ComPtr<ID3D11Texture2D>,
     width: usize,
     height: usize,
@@ -175,6 +178,8 @@ impl Capturer {
             fastlane: desc.DesktopImageInSystemMemory == TRUE
                 && desc.ModeDesc.Format != DXGI_FORMAT_R16G16B16A16_FLOAT,
             surface: ComPtr(ptr::null_mut()),
+            staging_texture: ComPtr(ptr::null_mut()),
+            staging_desc: (0, 0, 0),
             texture: ComPtr(ptr::null_mut()),
             width: display.width() as usize,
             height: display.height() as usize,
@@ -267,6 +272,9 @@ impl Capturer {
         if let Err(release_err) = self.release_frame() {
             hbb_common::log::warn!("DXGI frame cleanup failed while disabling HDR: {release_err}");
         }
+        self.staging_texture = ComPtr(ptr::null_mut());
+        self.surface = ComPtr(ptr::null_mut());
+        self.staging_desc = (0, 0, 0);
         self.duplication = ComPtr(ptr::null_mut());
         let mut duplication = ptr::null_mut();
         let result = wrap_hresult(
@@ -450,6 +458,7 @@ impl Capturer {
         let frame = ComPtr(frame);
 
         if *info.LastPresentTime.QuadPart() == 0 {
+            let _ = self.release_frame();
             return Err(std::io::ErrorKind::WouldBlock.into());
         }
 
@@ -459,15 +468,17 @@ impl Capturer {
             wrap_hresult((*self.duplication.0).MapDesktopSurface(&mut rect))?;
             self.frame_state = FrameState::Mapped;
         } else {
-            self.surface = ComPtr(self.ohgodwhat(frame.0)?);
+            self.ohgodwhat(frame.0)?;
+            drop(frame);
+            let _ = self.release_frame();
             wrap_hresult((*self.surface.0).Map(&mut rect, DXGI_MAP_READ))?;
-            self.frame_state = FrameState::Mapped;
+            self.frame_state = FrameState::MappedStaging;
         }
         Ok((rect.pBits, rect.Pitch))
     }
 
     // copy from GPU memory to system memory
-    unsafe fn ohgodwhat(&mut self, frame: *mut IDXGIResource) -> io::Result<*mut IDXGISurface> {
+    unsafe fn ohgodwhat(&mut self, frame: *mut IDXGIResource) -> io::Result<()> {
         let mut texture: *mut ID3D11Texture2D = ptr::null_mut();
         (*frame).QueryInterface(
             &IID_ID3D11Texture2D,
@@ -485,29 +496,35 @@ impl Capturer {
             (*source).GetDesc(&mut texture_desc);
         }
 
-        texture_desc.Usage = D3D11_USAGE_STAGING;
-        texture_desc.BindFlags = 0;
-        texture_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        texture_desc.MiscFlags = 0;
+        let key = (texture_desc.Width, texture_desc.Height, texture_desc.Format);
+        if self.staging_texture.is_null() || self.surface.is_null() || self.staging_desc != key {
+            texture_desc.Usage = D3D11_USAGE_STAGING;
+            texture_desc.BindFlags = 0;
+            texture_desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            texture_desc.MiscFlags = 0;
 
-        let mut readable = ptr::null_mut();
-        wrap_hresult((*self.device.0).CreateTexture2D(
-            &mut texture_desc,
-            ptr::null(),
-            &mut readable,
-        ))?;
-        (*readable).SetEvictionPriority(DXGI_RESOURCE_PRIORITY_MAXIMUM);
-        let readable = ComPtr(readable);
+            let mut readable = ptr::null_mut();
+            wrap_hresult((*self.device.0).CreateTexture2D(
+                &mut texture_desc,
+                ptr::null(),
+                &mut readable,
+            ))?;
+            (*readable).SetEvictionPriority(DXGI_RESOURCE_PRIORITY_MAXIMUM);
+            let readable = ComPtr(readable);
 
-        let mut surface = ptr::null_mut();
-        (*readable.0).QueryInterface(
-            &IID_IDXGISurface,
-            &mut surface as *mut *mut _ as *mut *mut _,
-        );
+            let mut surface: *mut IDXGISurface = ptr::null_mut();
+            wrap_hresult((*readable.0).QueryInterface(
+                &IID_IDXGISurface,
+                &mut surface as *mut *mut _ as *mut *mut _,
+            ))?;
+            self.staging_texture = readable;
+            self.surface = ComPtr(surface);
+            self.staging_desc = key;
+        }
 
-        (*self.context.0).CopyResource(readable.0 as *mut _, source as *mut _);
+        (*self.context.0).CopyResource(self.staging_texture.0 as *mut _, source as *mut _);
 
-        Ok(surface)
+        Ok(())
     }
 
     pub fn frame<'a>(&'a mut self, timeout: UINT) -> io::Result<Frame<'a>> {
@@ -602,6 +619,7 @@ impl Capturer {
             let frame = ComPtr(frame);
 
             if info.AccumulatedFrames == 0 || *info.LastPresentTime.QuadPart() == 0 {
+                let _ = self.release_frame();
                 return Err(std::io::ErrorKind::WouldBlock.into());
             }
 
@@ -703,7 +721,7 @@ impl Capturer {
         }
     }
 
-    fn release_frame(&mut self) -> io::Result<()> {
+    pub(crate) fn release_frame(&mut self) -> io::Result<()> {
         if self.duplication.is_null() {
             return Ok(());
         }
@@ -713,6 +731,15 @@ impl Capturer {
         // while Idle is a no-op. Advance state even on errors to avoid retrying
         // cleanup, but still attempt ReleaseFrame if unmapping fails.
         unsafe {
+            if self.frame_state == FrameState::MappedStaging {
+                let result = if !self.surface.is_null() {
+                    wrap_hresult((*self.surface.0).Unmap())
+                } else {
+                    Ok(())
+                };
+                self.frame_state = FrameState::Idle;
+                return result;
+            }
             if self.frame_state == FrameState::Mapped {
                 let result = if self.fastlane {
                     wrap_hresult((*self.duplication.0).UnMapDesktopSurface())
@@ -727,6 +754,7 @@ impl Capturer {
                 }
             }
             if self.frame_state == FrameState::Acquired {
+                self.texture = ComPtr(ptr::null_mut());
                 let result = wrap_hresult((*self.duplication.0).ReleaseFrame());
                 self.frame_state = FrameState::Idle;
                 if first_error.is_none() {

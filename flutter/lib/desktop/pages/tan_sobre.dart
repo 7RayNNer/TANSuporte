@@ -7,12 +7,11 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
+import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
-const _codigoFonte = 'https://github.com/7RayNNer/TANSuporte';
 const _servidorPadrao = 'suporteremoto.tansistemas.com.br';
 const _sobreHandlerKey = 'tan_sobre';
 
@@ -128,26 +127,16 @@ class _TanSobreState extends State<TanSobre> {
               rotulo: 'Atualizações',
               ultima: true,
               direita: Obx(() => stateGlobal.updateUrl.value.isNotEmpty
-                  ? TanLink('Baixar a versão nova',
-                      onTap: () =>
-                          launchUrlString(stateGlobal.updateUrl.value))
+                  ? TanLink('Atualizar agora',
+                      onTap: () => handleUpdate(stateGlobal.updateUrl.value))
                   : _procurando
                       ? Text('Procurando...',
                           style: tanTexto(context, size: 12, cor: c.dica))
                       : TanLink('Procurar agora', onTap: _procurar)),
             ),
             const SizedBox(height: 28),
-            Text('Software livre sob a licença AGPL-3.0.',
+            Text('TAN! Sistemas · Suporte Remoto',
                 style: tanTexto(context, size: 11.5, cor: c.dica)),
-            const SizedBox(height: 2),
-            Row(
-              children: [
-                Text('Código-fonte: ',
-                    style: tanTexto(context, size: 11.5, cor: c.dica)),
-                TanLink('github.com/7RayNNer/TANSuporte',
-                    onTap: () => launchUrlString(_codigoFonte)),
-              ],
-            ),
           ],
         ),
       ),

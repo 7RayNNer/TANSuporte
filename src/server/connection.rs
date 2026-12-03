@@ -502,8 +502,8 @@ const TEST_DELAY_TIMEOUT: Duration = Duration::from_secs(1);
 const SEC30: Duration = Duration::from_secs(30);
 const H1: Duration = Duration::from_secs(3600);
 const MILLI1: Duration = Duration::from_millis(1);
-const SEND_TIMEOUT_VIDEO: u64 = 12_000;
-const SEND_TIMEOUT_OTHER: u64 = SEND_TIMEOUT_VIDEO * 10;
+const SEND_TIMEOUT_VIDEO: u64 = 25_000;
+const SEND_TIMEOUT_OTHER: u64 = 120_000;
 const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Whether the DRM backend can serve a Wayland login screen here.
@@ -1072,14 +1072,20 @@ impl Connection {
                     }
                 }
                 Some((instant, value)) = rx_video.recv() => {
-                    if !conn.video_ack_required {
-                        if let Some(message::Union::VideoFrame(vf)) = &value.union {
-                            video_service::notify_video_frame_fetched(vf.display as usize, id, Some(instant.into()));
+                    let display_to_notify = if !conn.video_ack_required {
+                        match &value.union {
+                            Some(message::Union::VideoFrame(vf)) => Some(vf.display as usize),
+                            _ => None,
                         }
-                    }
+                    } else {
+                        None
+                    };
                     if let Err(err) = conn.stream.send(&value as &Message).await {
                         conn.on_close(&err.to_string(), false).await;
                         break;
+                    }
+                    if let Some(display) = display_to_notify {
+                        video_service::notify_video_frame_fetched(display, id, Some(instant.into()));
                     }
                 },
                 Some((instant, value)) = rx.recv() => {

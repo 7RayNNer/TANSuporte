@@ -3882,9 +3882,50 @@ pub fn handle_custom_client_staging_dir_before_update(
     Ok(())
 }
 
+fn update_portable_exe(file: &str) -> ResultType<()> {
+    use std::{os::windows::process::CommandExt, path::Path, process::Command};
+
+    if !Path::new(file).is_file() {
+        bail!("Update file does not exist: {}", file);
+    }
+    let has_unsafe_chars = |s: &str| s.contains('\r') || s.contains('\n') || s.contains('"');
+    let target = std::env::var("TAN_PORTABLE_EXE")
+        .ok()
+        .filter(|t| {
+            !t.is_empty()
+                && t.to_ascii_lowercase().ends_with(".exe")
+                && !has_unsafe_chars(t)
+                && Path::new(t) != Path::new(file)
+        });
+
+    if let Some(target) = target.filter(|_| !has_unsafe_chars(file)) {
+        let src_bat = file.replace('%', "%%");
+        let dst_bat = target.replace('%', "%%");
+        let script = format!(
+            "@echo off\r\nchcp 65001 >nul\r\nping -n 3 127.0.0.1 >nul\r\ncopy /y \"{src}\" \"{dst}\" >nul 2>&1\r\nif errorlevel 1 (\r\n  start \"\" \"{src}\"\r\n) else (\r\n  del /f /q \"{src}\" >nul 2>&1\r\n  start \"\" \"{dst}\"\r\n)\r\n(goto) 2>nul & del /f /q \"%~f0\"\r\n",
+            src = src_bat,
+            dst = dst_bat,
+        );
+        let script_path = std::env::temp_dir().join(format!("tan_update_{}.cmd", std::process::id()));
+        std::fs::write(&script_path, script.as_bytes())?;
+        Command::new("cmd")
+            .args(["/c"])
+            .arg(&script_path)
+            .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+            .spawn()?;
+    } else {
+        Command::new(file).spawn()?;
+    }
+
+    std::process::exit(0);
+}
+
 // Used for auto update and manual update in the main window.
 pub fn update_to(file: &str) -> ResultType<()> {
     if file.ends_with(".exe") {
+        if !crate::ui_interface::is_installed() {
+            return update_portable_exe(file);
+        }
         let custom_client_staging_dir = get_custom_client_staging_dir();
         if crate::is_custom_client() {
             handle_custom_client_staging_dir_before_update(&custom_client_staging_dir)?;

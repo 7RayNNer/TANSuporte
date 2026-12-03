@@ -9,12 +9,12 @@ import 'package:flutter_hbb/desktop/pages/tan_configuracoes.dart';
 import 'package:flutter_hbb/desktop/pages/tan_conectar.dart';
 import 'package:flutter_hbb/desktop/pages/tan_lista.dart';
 import 'package:flutter_hbb/desktop/pages/tan_sobre.dart';
+import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 
 enum TanTela { acesso, favoritos, configuracoes, sobre }
 
@@ -69,10 +69,43 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
                 Obx(() => stateGlobal.updateUrl.value.isEmpty
                     ? const SizedBox.shrink()
                     : Padding(
-                        padding: const EdgeInsets.only(right: 18),
-                        child: TanLink('Nova versão disponível',
-                            onTap: () => launchUrlString(
-                                stateGlobal.updateUrl.value)),
+                        padding: const EdgeInsets.only(right: 14),
+                        child: TanToque(
+                          dica: 'Baixar e instalar nova versão',
+                          onTap: () =>
+                              handleUpdate(stateGlobal.updateUrl.value),
+                          builder: (context, sobre) => Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 9, vertical: 4),
+                            decoration: BoxDecoration(
+                              color: kTanLaranja
+                                  .withOpacity(sobre ? 0.22 : 0.14),
+                              border: Border.all(
+                                  color: kTanLaranja.withOpacity(0.45)),
+                              borderRadius: kTanRaioPeca,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: const BoxDecoration(
+                                      color: kTanLaranja,
+                                      shape: BoxShape.circle),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Atualizar',
+                                  style: tanTexto(context,
+                                      size: 11.5,
+                                      peso: FontWeight.w600,
+                                      cor: kTanLaranja),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       )),
                 TanEstado(tanStatus, curto: true),
               ],
