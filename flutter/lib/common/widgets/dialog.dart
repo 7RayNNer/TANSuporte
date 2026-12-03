@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common/shared_state.dart';
 import 'package:flutter_hbb/common/widgets/setting_widgets.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/peer_model.dart';
 import 'package:flutter_hbb/models/peer_tab_model.dart';
@@ -1022,7 +1023,7 @@ _connectDialog(
               maxLines: 3,
               softWrap: true,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 16),
+              style: tanTexto(context, size: 13, cor: TanCores.of(context).textoVar),
             ),
           ),
           Container(
@@ -1105,13 +1106,7 @@ _connectDialog(
     }
 
     return CustomAlertDialog(
-      title: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.password_rounded, color: MyTheme.accent),
-          Text(translate('Password Required')).paddingOnly(left: 10),
-        ],
-      ),
+      title: TanTitulo(translate('Password Required'), size: 14.5),
       content: Column(mainAxisSize: MainAxisSize.min, children: [
         osAccountWidget(),
         osUsernameController == null || passwordController == null
@@ -1122,13 +1117,11 @@ _connectDialog(
       actions: [
         dialogButton(
           'Cancel',
-          icon: Icon(Icons.close_rounded),
           onPressed: cancel,
           isOutline: true,
         ),
         dialogButton(
           'OK',
-          icon: Icon(Icons.done_rounded),
           onPressed: submit,
         ),
       ],

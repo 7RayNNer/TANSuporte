@@ -29,6 +29,7 @@ import 'package:window_manager/window_manager.dart';
 import 'package:window_size/window_size.dart' as window_size;
 
 import '../consts.dart';
+import 'desktop/pages/tan_comum.dart';
 import 'tan_tema.dart';
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
@@ -907,31 +908,38 @@ class OverlayDialogManager {
       }
 
       return CustomAlertDialog(
+        title: TanTitulo(translate(text), size: 14),
         content: Container(
-            constraints: const BoxConstraints(maxWidth: 240),
-            child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 30),
-                  const Center(child: CircularProgressIndicator()),
-                  const SizedBox(height: 20),
-                  Center(
-                      child: Text(translate(text),
-                          style: const TextStyle(fontSize: 15))),
-                  const SizedBox(height: 20),
-                  Offstage(
-                      offstage: !showCancel,
-                      child: Center(
-                          child: (isDesktop || isWebDesktop)
-                              ? dialogButton('Cancel', onPressed: cancel)
-                              : TextButton(
-                                  style: flatButtonStyle,
-                                  onPressed: cancel,
-                                  child: Text(translate('Cancel'),
-                                      style: const TextStyle(
-                                          color: MyTheme.accent)))))
-                ])),
+          constraints: const BoxConstraints(minWidth: 260, maxWidth: 340),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+          decoration: BoxDecoration(
+            color: TanCores.of(context).bloco,
+            borderRadius: kTanRaioPeca,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: kTanLaranja,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  translate(text),
+                  style: tanTexto(context, size: 13),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: showCancel
+            ? [dialogButton('Cancel', onPressed: cancel, isOutline: true)]
+            : null,
         onCancel: showCancel ? cancel : null,
       );
     }, tag: tag);
@@ -1314,40 +1322,66 @@ void msgBox(SessionID sessionId, String type, String title, String text,
 
 Color? _msgboxColor(String type) {
   if (type == "input-password" || type == "custom-os-password") {
-    return Color(0xFFAD448E);
+    return kTanLaranja;
   }
   if (type.contains("success")) {
-    return Color(0xFF32bea6);
+    return const Color(0xFF5DD08C);
   }
   if (type.contains("error") || type == "re-input-password") {
-    return Color(0xFFE04F5F);
+    return const Color(0xFFF08A78);
   }
-  return Color(0xFF2C8CFF);
+  return kTanLaranja;
 }
 
 Widget msgboxIcon(String type) {
   IconData? iconData;
   if (type.contains("error") || type == "re-input-password") {
-    iconData = Icons.cancel;
+    iconData = Icons.error_outline_rounded;
   }
   if (type.contains("success")) {
-    iconData = Icons.check_circle;
+    iconData = Icons.check_circle_outline_rounded;
   }
   if (type == "wait-uac" || type == "wait-remote-accept-nook") {
-    iconData = Icons.hourglass_top;
+    iconData = Icons.hourglass_top_rounded;
   }
   if (type == 'on-uac' || type == 'on-foreground-elevated') {
-    iconData = Icons.admin_panel_settings;
+    iconData = Icons.admin_panel_settings_rounded;
   }
   if (type.contains('info')) {
-    iconData = Icons.info;
+    iconData = Icons.info_outline_rounded;
   }
   if (iconData != null) {
-    return Icon(iconData, size: 50, color: _msgboxColor(type))
-        .marginOnly(right: 16);
+    return Icon(iconData, size: 22, color: _msgboxColor(type))
+        .marginOnly(right: 10, top: 2);
   }
 
-  return Offstage();
+  return const Offstage();
+}
+
+(String, String) _tanTraduzirErro(String title, String text) {
+  final lower = text.toLowerCase();
+  final titulo = switch (title) {
+    'Connection Error' => 'Conexão interrompida',
+    'Wrong Password' => 'Senha incorreta',
+    'Error' => 'Aviso',
+    _ => translate(title),
+  };
+
+  if (lower.contains('deadline has elapsed') || lower.contains('timed out')) {
+    return (titulo, 'O computador remoto não respondeu a tempo.');
+  }
+  if (lower.contains('remote desktop is offline')) {
+    return (titulo, 'O computador remoto está offline no momento.');
+  }
+  if (lower.contains('10054') ||
+      lower.contains('reset by the peer') ||
+      lower.contains('connection reset')) {
+    return (titulo, 'A conexão foi encerrada pelo computador remoto.');
+  }
+  if (lower.contains('failed to connect via rendezvous')) {
+    return (titulo, 'Não foi possível localizar o computador no servidor TAN!.');
+  }
+  return (titulo, text);
 }
 
 // title should be null
@@ -1372,23 +1406,33 @@ Widget msgboxContent(String type, String title, String text) {
     return text;
   }
 
-  return Row(
-    children: [
-      msgboxIcon(type),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              translate(title),
-              style: TextStyle(fontSize: 21),
-            ).marginOnly(bottom: 10),
-            createDialogContent(translateText(text)),
+  final (titulo, corpoRaw) = _tanTraduzirErro(title, text);
+  final corpo = corpoRaw == text ? translateText(text) : corpoRaw;
+
+  return Builder(
+    builder: (context) => Container(
+      constraints: const BoxConstraints(maxWidth: 380),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (titulo.isNotEmpty) ...[
+            Row(
+              children: [
+                msgboxIcon(type),
+                Expanded(child: TanTitulo(titulo, size: 14.5)),
+              ],
+            ),
+            const SizedBox(height: 10),
           ],
-        ),
-      ),
-    ],
-  ).marginOnly(bottom: 12);
+          DefaultTextStyle(
+            style: tanTexto(context, size: 13),
+            child: createDialogContent(corpo),
+          ),
+        ],
+      ).marginOnly(bottom: 6),
+    ),
+  );
 }
 
 void msgBoxCommon(OverlayDialogManager dialogManager, String title,

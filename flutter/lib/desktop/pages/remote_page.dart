@@ -61,6 +61,7 @@ class RemotePage extends StatefulWidget {
   final bool? forceRelay;
   final bool? isSharedPassword;
   final SimpleWrapper<State<RemotePage>?> _lastState = SimpleWrapper(null);
+  final Rxn<FFI> ffiNotifier = Rxn<FFI>();
   final DesktopTabController? tabController;
 
   FFI get ffi => (_lastState.value! as _RemotePageState)._ffi;
@@ -148,6 +149,7 @@ class _RemotePageState extends State<RemotePage>
   void initState() {
     super.initState();
     _ffi = FFI(widget.sessionId);
+    widget.ffiNotifier.value = _ffi;
     if (isMacOS) {
       // SchedulerBinding.instance.lifecycleState is null in the first connection in a new window.
       _macOSLifecycleState = SchedulerBinding.instance.lifecycleState;
@@ -682,6 +684,7 @@ class _RemotePageState extends State<RemotePage>
           overlays: SystemUiOverlay.values);
     }
     WakelockManager.disable(_uniqueKey);
+    widget.ffiNotifier.value = null;
     await Get.delete<FFI>(tag: widget.id);
     removeSharedStates(widget.id);
   }
@@ -769,13 +772,22 @@ class _RemotePageState extends State<RemotePage>
               // Use Overlay to enable rebuild every time on menu button click.
               // Hide toolbar when relative mouse mode is active to prevent
               // cursor from escaping to toolbar area.
-              Obx(() => _ffi.inputModel.relativeMouseMode.value
-                  ? const Offstage()
-                  : _ffi.ffiModel.pi.isSet.isTrue
-                      ? Overlay(initialEntries: [
-                          OverlayEntry(builder: remoteToolbar)
-                        ])
-                      : remoteToolbar(context)),
+              // TAN! Suporte (Opcao 2): em janela normal no desktop, os botoes ficam na barra superior;
+              // a barra flutuante aparece apenas em tela cheia.
+              Obx(() {
+                final hideDockedTopbar = isDesktop &&
+                    !isWebDesktop &&
+                    stateGlobal.fullscreen.isFalse;
+                if (_ffi.inputModel.relativeMouseMode.value ||
+                    hideDockedTopbar) {
+                  return const Offstage();
+                }
+                return _ffi.ffiModel.pi.isSet.isTrue
+                    ? Overlay(initialEntries: [
+                        OverlayEntry(builder: remoteToolbar)
+                      ])
+                    : remoteToolbar(context);
+              }),
               _ffi.ffiModel.pi.isSet.isFalse ? emptyOverlay() : Offstage(),
             ],
           ),

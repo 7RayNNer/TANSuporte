@@ -1,6 +1,7 @@
 import 'package:dash_chat_2/dash_chat_2.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
@@ -49,7 +50,7 @@ class ChatPage extends StatelessWidget implements PageShape {
                           key.isOut
                               ? Icons.call_made_rounded
                               : Icons.call_received_rounded,
-                          color: MyTheme.accent)
+                          color: kTanLaranja)
                       .marginOnly(right: 6),
                   Text("${user.firstName}   ${user.id}"),
                   if (connected)
@@ -76,10 +77,11 @@ class ChatPage extends StatelessWidget implements PageShape {
 
   @override
   Widget build(BuildContext context) {
+    final c = TanCores.of(context);
     return ChangeNotifierProvider.value(
       value: chatModel,
       child: Container(
-        color: Theme.of(context).scaffoldBackgroundColor,
+        color: c.fundo,
         child: Consumer<ChatModel>(
           builder: (context, chatModel, child) {
             final readOnly = type == ChatPageType.mobileMain &&
@@ -93,7 +95,7 @@ class ChatPage extends StatelessWidget implements PageShape {
                                 (e) => e.id == chatModel.currentKey.connId)
                             ?.disconnected ==
                         true;
-            return Stack(
+            final chatBody = Stack(
               children: [
                 LayoutBuilder(builder: (context, constraints) {
                   final chat = DashChat(
@@ -106,35 +108,40 @@ class ChatPage extends StatelessWidget implements PageShape {
                     inputOptions: InputOptions(
                       focusNode: chatModel.inputNode,
                       textController: chatModel.textController,
-                      inputTextStyle: TextStyle(
-                          fontSize: 14,
-                          color: Theme.of(context).textTheme.titleLarge?.color),
+                      inputTextStyle: tanTexto(context, size: 13),
                       inputDecoration: InputDecoration(
                         isDense: true,
-                        hintText: translate('Write a message'),
+                        hintText: 'Escreva uma mensagem...',
+                        hintStyle: tanTexto(context, size: 12.5, cor: c.dica),
                         filled: true,
-                        fillColor: Theme.of(context).colorScheme.background,
-                        contentPadding: EdgeInsets.all(10),
+                        fillColor: c.bloco,
+                        contentPadding: const EdgeInsets.all(10),
                         border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(10.0),
-                          borderSide: const BorderSide(
-                            width: 1,
-                            style: BorderStyle.solid,
-                          ),
+                          borderRadius: kTanRaioPeca,
+                          borderSide: BorderSide(color: c.linha, width: 1),
+                        ),
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: kTanRaioPeca,
+                          borderSide: BorderSide(color: c.linha, width: 1),
+                        ),
+                        focusedBorder: const OutlineInputBorder(
+                          borderRadius: kTanRaioPeca,
+                          borderSide:
+                              BorderSide(color: kTanLaranja, width: 1.5),
                         ),
                       ),
                       sendButtonBuilder: defaultSendButton(
-                        padding:
-                            EdgeInsets.symmetric(horizontal: 6, vertical: 0),
-                        color: MyTheme.accent,
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 0),
+                        color: kTanLaranja,
                         icon: Icons.send_rounded,
                       ),
                     ),
                     messageOptions: MessageOptions(
                       showOtherUsersAvatar: false,
                       showOtherUsersName: false,
-                      textColor: Colors.white,
-                      maxWidth: constraints.maxWidth * 0.7,
+                      textColor: c.texto,
+                      maxWidth: constraints.maxWidth * 0.72,
                       messageTextBuilder: (message, _, __) {
                         final isOwnMessage = message.user.id.isBlank!;
                         return Column(
@@ -142,13 +149,22 @@ class ChatPage extends StatelessWidget implements PageShape {
                               ? CrossAxisAlignment.end
                               : CrossAxisAlignment.start,
                           children: <Widget>[
-                            Text(message.text,
-                                style: TextStyle(color: Colors.white)),
+                            Text(
+                              message.text,
+                              style: tanTexto(
+                                context,
+                                size: 13,
+                                cor: isOwnMessage ? Colors.white : c.texto,
+                              ),
+                            ),
                             Text(
                               "${message.createdAt.hour}:${message.createdAt.minute.toString().padLeft(2, '0')}",
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 8,
+                              style: tanTexto(
+                                context,
+                                size: 10,
+                                cor: isOwnMessage
+                                    ? Colors.white70
+                                    : c.textoVar,
                               ),
                             ).marginOnly(top: 3),
                           ],
@@ -158,12 +174,11 @@ class ChatPage extends StatelessWidget implements PageShape {
                           (message, previousMessage, nextMessage) {
                         final isOwnMessage = message.user.id.isBlank!;
                         return defaultMessageDecoration(
-                          color:
-                              isOwnMessage ? MyTheme.accent : Colors.blueGrey,
-                          borderTopLeft: 8,
-                          borderTopRight: 8,
-                          borderBottomRight: isOwnMessage ? 2 : 8,
-                          borderBottomLeft: isOwnMessage ? 8 : 2,
+                          color: isOwnMessage ? kTanAzul : c.bloco,
+                          borderTopLeft: 4,
+                          borderTopRight: 4,
+                          borderBottomRight: isOwnMessage ? 1 : 4,
+                          borderBottomLeft: isOwnMessage ? 4 : 1,
                         );
                       },
                     ),
@@ -172,6 +187,24 @@ class ChatPage extends StatelessWidget implements PageShape {
                 }),
               ],
             ).paddingOnly(bottom: 8);
+
+            if (type == ChatPageType.desktopCM) {
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 12, 9),
+                    decoration: BoxDecoration(
+                      color: c.painel,
+                      border: Border(bottom: BorderSide(color: c.linha)),
+                    ),
+                    child: const TanTitulo('Chat com o técnico', size: 13),
+                  ),
+                  Expanded(child: chatBody),
+                ],
+              );
+            }
+            return chatBody;
           },
         ),
       ),

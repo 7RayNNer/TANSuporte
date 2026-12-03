@@ -8,6 +8,7 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/common/widgets/dialog.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/models/state_model.dart';
+import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:flutter_hbb/models/model.dart';
@@ -731,12 +732,12 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
   @override
   Widget build(BuildContext context) {
     final child = Scaffold(
-        backgroundColor: Theme.of(context).cardColor,
+        backgroundColor: TanCores.of(context).fundo,
         body: DesktopTab(
           controller: tabController,
           onWindowCloseButton: handleWindowCloseButton,
-          tail: _buildAddButton(),
-          selectedBorderColor: MyTheme.accent,
+          afterTabs: _buildAddButton(),
+          selectedBorderColor: kTanLaranja,
           labelGetter: DesktopTab.tablabelGetter,
           tabMenuBuilder: (key) {
             final parsed = _parseTabKey(key);
@@ -782,7 +783,8 @@ class _TerminalTabPageState extends State<TerminalTabPage> {
   Widget _buildAddButton() {
     return ActionIcon(
       message: 'New tab',
-      icon: IconFont.add,
+      icon: Icons.add_rounded,
+      iconSize: 16,
       onTap: () {
         _addNewTerminalForCurrentPeer();
       },

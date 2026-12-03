@@ -205,7 +205,7 @@ class ConnectionManagerState extends State<ConnectionManager>
               showClose: true,
               onWindowCloseButton: handleWindowCloseButton,
               controller: serverModel.tabController,
-              selectedBorderColor: MyTheme.accent,
+              selectedBorderColor: kTanLaranja,
               maxLabelWidth: 100,
               tail: null, //buildScrollJumper(),
               tabBuilder: (key, icon, label, themeConf) {
@@ -242,19 +242,25 @@ class ConnectionManagerState extends State<ConnectionManager>
                           borderWidth;
                   final realChatPageWidth =
                       constrains.maxWidth - realClosedWidth;
+                  final c = TanCores.of(context);
                   final row = Row(children: [
                     if (constrains.maxWidth >
                         kConnectionManagerWindowSizeClosedChat.width)
-                      Consumer<ChatModel>(
-                          builder: (_, model, child) => SizedBox(
-                                width: realChatPageWidth,
-                                child: allowRemoteCMModification()
-                                    ? buildSidePage()
-                                    : buildRemoteBlock(
-                                        child: buildSidePage(),
-                                        block: _sidePageBlock,
-                                        mask: true),
-                              )),
+                      Container(
+                        decoration: BoxDecoration(
+                          border: Border(right: BorderSide(color: c.linha)),
+                        ),
+                        child: Consumer<ChatModel>(
+                            builder: (_, model, child) => SizedBox(
+                                  width: realChatPageWidth,
+                                  child: allowRemoteCMModification()
+                                      ? buildSidePage()
+                                      : buildRemoteBlock(
+                                          child: buildSidePage(),
+                                          block: _sidePageBlock,
+                                          mask: true),
+                                )),
+                      ),
                     SizedBox(
                         width: realClosedWidth,
                         child: SizedBox(
@@ -268,7 +274,7 @@ class ConnectionManagerState extends State<ConnectionManager>
                                   ))),
                   ]);
                   return Container(
-                    color: Theme.of(context).scaffoldBackgroundColor,
+                    color: c.fundo,
                     child: row,
                   );
                 },
@@ -362,6 +368,10 @@ class ConnectionManagerState extends State<ConnectionManager>
 }
 
 Widget buildConnectionCard(Client client) {
+  final hidePermissions = client.type_() == ClientType.file ||
+      client.type_() == ClientType.portForward ||
+      client.type_() == ClientType.terminal ||
+      client.disconnected;
   return Consumer<ServerModel>(
     builder: (context, value, child) => Column(
       mainAxisAlignment: MainAxisAlignment.start,
@@ -369,18 +379,11 @@ Widget buildConnectionCard(Client client) {
       key: ValueKey(client.id),
       children: [
         _CmHeader(client: client),
-        client.type_() == ClientType.file ||
-                client.type_() == ClientType.portForward ||
-                client.type_() == ClientType.terminal ||
-                client.disconnected
-            ? Offstage()
-            : _PrivilegeBoard(client: client),
-        Expanded(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: _CmControlPanel(client: client),
-          ),
-        )
+        if (hidePermissions)
+          const Spacer()
+        else
+          Expanded(child: _PrivilegeBoard(client: client)),
+        _CmControlPanel(client: client),
       ],
     ).paddingSymmetric(vertical: 4.0, horizontal: 8.0),
   );
@@ -598,230 +601,169 @@ class _PrivilegeBoard extends StatefulWidget {
 
 class _PrivilegeBoardState extends State<_PrivilegeBoard> {
   late final client = widget.client;
-  Widget buildPermissionIcon(bool enabled, IconData iconData,
-      Function(bool)? onTap, String tooltipText,
-      {required bool canModify}) {
-    // TAN! Suporte: ligado = bloco azul cheio; desligado = bloco chapado com icone apagado.
+
+  Widget buildPermissionRow(
+    bool enabled,
+    IconData iconData,
+    Function(bool)? onTap,
+    String label, {
+    required bool canModify,
+  }) {
     final c = TanCores.of(context);
-    return Tooltip(
-      message: "$tooltipText: ${enabled ? "ligado" : "desligado"}",
-      waitDuration: Duration.zero,
-      child: Container(
-        decoration: BoxDecoration(
-          color: enabled
-              ? (canModify ? c.botao : c.botao.withOpacity(0.6))
-              : c.bloco,
-          borderRadius: kTanRaioPeca,
-        ),
-        padding: EdgeInsets.all(8.0),
-        child: InkWell(
-          onTap: canModify
-              ? () =>
-                  checkClickTime(widget.client.id, () => onTap?.call(!enabled))
-              : null,
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              Expanded(
-                child: Icon(
-                  iconData,
-                  color: enabled ? c.botaoTexto : c.dica,
+    void toggle(bool v) {
+      checkClickTime(widget.client.id, () => onTap?.call(v));
+    }
+
+    return InkWell(
+      onTap: canModify ? () => toggle(!enabled) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+        child: Row(
+          children: [
+            Icon(
+              iconData,
+              size: 17,
+              color: enabled ? kTanLaranja : c.dica,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tanTexto(
+                  context,
+                  size: 12.5,
+                  peso: enabled ? FontWeight.w500 : FontWeight.w400,
+                  cor: enabled ? c.texto : c.textoVar,
                 ),
               ),
-            ],
-          ),
+            ),
+            const SizedBox(width: 8),
+            TanChave(
+              valor: enabled,
+              onChanged: canModify ? toggle : null,
+            ),
+          ],
         ),
       ),
     );
   }
 
+  void _switchPerm(String name, bool enabled, VoidCallback apply) {
+    bind.cmSwitchPermission(connId: client.id, name: name, enabled: enabled);
+    setState(apply);
+  }
+
   @override
   Widget build(BuildContext context) {
-    final crossAxisCount = 4;
-    final spacing = 10.0;
+    final c = TanCores.of(context);
     final canModifyPermission =
         bind.mainGetBuildinOption(key: kOptionEnablePermChangeInAcceptWindow) !=
             'N';
+    final List<Widget> rows = client.type_() == ClientType.camera
+        ? [
+            buildPermissionRow(
+              client.audio,
+              Icons.volume_up_rounded,
+              (v) => _switchPerm('audio', v, () => client.audio = v),
+              'Som do computador',
+              canModify: canModifyPermission,
+            ),
+            buildPermissionRow(
+              client.recording,
+              Icons.videocam_rounded,
+              (v) => _switchPerm('recording', v, () => client.recording = v),
+              'Gravar atendimento',
+              canModify: canModifyPermission,
+            ),
+          ]
+        : [
+            buildPermissionRow(
+              client.keyboard,
+              Icons.keyboard_rounded,
+              (v) => _switchPerm('keyboard', v, () => client.keyboard = v),
+              'Teclado e mouse',
+              canModify: canModifyPermission,
+            ),
+            buildPermissionRow(
+              client.clipboard,
+              Icons.assignment_rounded,
+              (v) => _switchPerm('clipboard', v, () => client.clipboard = v),
+              'Copiar e colar (clipboard)',
+              canModify: canModifyPermission,
+            ),
+            buildPermissionRow(
+              client.file,
+              Icons.folder_copy_rounded,
+              (v) => _switchPerm('file', v, () => client.file = v),
+              'Transferência de arquivos',
+              canModify: canModifyPermission,
+            ),
+            buildPermissionRow(
+              client.audio,
+              Icons.volume_up_rounded,
+              (v) => _switchPerm('audio', v, () => client.audio = v),
+              'Som do computador',
+              canModify: canModifyPermission,
+            ),
+            buildPermissionRow(
+              client.restart,
+              Icons.restart_alt_rounded,
+              (v) => _switchPerm('restart', v, () => client.restart = v),
+              'Reiniciar computador',
+              canModify: canModifyPermission,
+            ),
+            buildPermissionRow(
+              client.recording,
+              Icons.videocam_rounded,
+              (v) => _switchPerm('recording', v, () => client.recording = v),
+              'Gravar atendimento',
+              canModify: canModifyPermission,
+            ),
+            if (isWindows)
+              buildPermissionRow(
+                client.blockInput,
+                Icons.block_rounded,
+                (v) =>
+                    _switchPerm('block_input', v, () => client.blockInput = v),
+                'Bloquear entrada do usuário',
+                canModify: canModifyPermission,
+              ),
+            if (bind.mainSupportedPrivacyModeImpls() != '[]')
+              buildPermissionRow(
+                client.privacyMode,
+                Icons.visibility_off_rounded,
+                (v) => _switchPerm(
+                    'privacy_mode', v, () => client.privacyMode = v),
+                'Modo privado',
+                canModify: canModifyPermission,
+              ),
+          ];
+
     return Container(
       width: double.infinity,
-      height: 160.0,
-      // TAN! Suporte: painel com fio fino, sem sombra; titulo de secao alinhado a esquerda.
       margin: const EdgeInsets.fromLTRB(4, 0, 4, 6),
-      padding: const EdgeInsets.fromLTRB(4, 12, 4, 6),
       decoration: BoxDecoration(
         borderRadius: kTanRaioBloco,
-        color: TanCores.of(context).painel,
-        border: Border.all(color: TanCores.of(context).linha),
+        color: c.painel,
+        border: Border.all(color: c.linha),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const TanSubtitulo('O que o técnico pode fazer')
-              .marginOnly(left: 10.0, bottom: 10.0),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+            child: const TanTitulo('Permissões do atendimento', size: 13),
+          ),
+          Divider(height: 1, thickness: 1, color: c.linha),
           Expanded(
-            child: GridView.count(
-              crossAxisCount: crossAxisCount,
-              padding: EdgeInsets.symmetric(horizontal: spacing),
-              mainAxisSpacing: spacing,
-              crossAxisSpacing: spacing,
-              children: client.type_() == ClientType.camera
-                  ? [
-                      buildPermissionIcon(
-                        client.audio,
-                        Icons.volume_up_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "audio",
-                              enabled: enabled);
-                          setState(() {
-                            client.audio = enabled;
-                          });
-                        },
-                        translate('Enable audio'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.recording,
-                        Icons.videocam_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "recording",
-                              enabled: enabled);
-                          setState(() {
-                            client.recording = enabled;
-                          });
-                        },
-                        translate('Enable recording session'),
-                        canModify: canModifyPermission,
-                      ),
-                    ]
-                  : [
-                      buildPermissionIcon(
-                        client.keyboard,
-                        Icons.keyboard,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "keyboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.keyboard = enabled;
-                          });
-                        },
-                        translate('Enable keyboard/mouse'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.clipboard,
-                        Icons.assignment_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "clipboard",
-                              enabled: enabled);
-                          setState(() {
-                            client.clipboard = enabled;
-                          });
-                        },
-                        translate('Enable clipboard'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.audio,
-                        Icons.volume_up_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "audio",
-                              enabled: enabled);
-                          setState(() {
-                            client.audio = enabled;
-                          });
-                        },
-                        translate('Enable audio'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.file,
-                        Icons.upload_file_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "file",
-                              enabled: enabled);
-                          setState(() {
-                            client.file = enabled;
-                          });
-                        },
-                        translate('Enable file copy and paste'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.restart,
-                        Icons.restart_alt_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "restart",
-                              enabled: enabled);
-                          setState(() {
-                            client.restart = enabled;
-                          });
-                        },
-                        translate('Enable remote restart'),
-                        canModify: canModifyPermission,
-                      ),
-                      buildPermissionIcon(
-                        client.recording,
-                        Icons.videocam_rounded,
-                        (enabled) {
-                          bind.cmSwitchPermission(
-                              connId: client.id,
-                              name: "recording",
-                              enabled: enabled);
-                          setState(() {
-                            client.recording = enabled;
-                          });
-                        },
-                        translate('Enable recording session'),
-                        canModify: canModifyPermission,
-                      ),
-                      // only windows support block input
-                      if (isWindows)
-                        buildPermissionIcon(
-                          client.blockInput,
-                          Icons.block,
-                          (enabled) {
-                            bind.cmSwitchPermission(
-                                connId: client.id,
-                                name: "block_input",
-                                enabled: enabled);
-                            setState(() {
-                              client.blockInput = enabled;
-                            });
-                          },
-                          translate('Enable blocking user input'),
-                          canModify: canModifyPermission,
-                        ),
-                      if (bind.mainSupportedPrivacyModeImpls() != '[]')
-                        buildPermissionIcon(
-                          client.privacyMode,
-                          Icons.visibility_off,
-                          (enabled) {
-                            bind.cmSwitchPermission(
-                                connId: client.id,
-                                name: "privacy_mode",
-                                enabled: enabled);
-                            setState(() {
-                              client.privacyMode = enabled;
-                            });
-                          },
-                          translate('Enable privacy mode'),
-                          canModify: canModifyPermission,
-                        )
-                    ],
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              itemCount: rows.length,
+              separatorBuilder: (_, __) =>
+                  Divider(height: 1, thickness: 1, color: c.linha),
+              itemBuilder: (_, index) => rows[index],
             ),
           ),
         ],
@@ -861,7 +803,7 @@ class _CmControlPanel extends StatelessWidget {
             children: [
               Expanded(
                 child: buildButton(context,
-                    color: MyTheme.accent,
+                    color: TanCores.of(context).botao,
                     onClick: null, onTapDown: (details) async {
                   final devicesInfo =
                       await AudioInput.getDevicesInfo(true, true);
@@ -918,11 +860,11 @@ class _CmControlPanel extends StatelessWidget {
                 },
                     icon: Icon(
                       Icons.call_rounded,
-                      color: Colors.white,
+                      color: TanCores.of(context).botaoTexto,
                       size: 14,
                     ),
                     text: "Audio input",
-                    textColor: Colors.white),
+                    textColor: TanCores.of(context).botaoTexto),
               ),
               Expanded(
                 child: buildButton(
@@ -947,7 +889,7 @@ class _CmControlPanel extends StatelessWidget {
             children: [
               Expanded(
                 child: buildButton(context,
-                    color: MyTheme.accent,
+                    color: kTanLaranja,
                     onClick: () => handleVoiceCall(true),
                     icon: Icon(
                       Icons.call_rounded,
@@ -987,18 +929,18 @@ class _CmControlPanel extends StatelessWidget {
           offstage: !showElevation,
           child: buildButton(
             context,
-            color: MyTheme.accent,
+            color: TanCores.of(context).botao,
             onClick: () {
               handleElevate(context);
               windowManager.minimize();
             },
             icon: Icon(
               Icons.security_rounded,
-              color: Colors.white,
+              color: TanCores.of(context).botaoTexto,
               size: 14,
             ),
             text: 'Elevate',
-            textColor: Colors.white,
+            textColor: TanCores.of(context).botaoTexto,
           ),
         ),
         Row(
@@ -1022,15 +964,16 @@ class _CmControlPanel extends StatelessWidget {
   }
 
   buildDisconnected(BuildContext context) {
+    final c = TanCores.of(context);
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         Expanded(
             child: buildButton(context,
-                color: MyTheme.accent,
+                color: c.botao,
                 onClick: handleClose,
                 text: 'Close',
-                textColor: Colors.white)),
+                textColor: c.botaoTexto)),
       ],
     ).marginOnly(bottom: buttonBottomMargin);
   }
@@ -1073,7 +1016,7 @@ class _CmControlPanel extends StatelessWidget {
                   children: [
                     buildButton(
                       context,
-                      color: MyTheme.accent,
+                      color: kTanLaranja,
                       onClick: () {
                         handleAccept(context);
                         windowManager.minimize();
@@ -1087,11 +1030,10 @@ class _CmControlPanel extends StatelessWidget {
             Expanded(
               child: buildButton(
                 context,
-                color: Colors.transparent,
-                border: Border.all(color: Colors.grey),
+                color: TanCores.of(context).bloco,
                 onClick: handleDisconnect,
                 text: 'Cancel',
-                textColor: null,
+                textColor: TanCores.of(context).texto,
               ),
             ),
           ],
@@ -1230,12 +1172,12 @@ class __FileTransferLogPageState extends State<_FileTransferLogPage> {
   }
 
   Widget generateCard(Widget child) {
+    final c = TanCores.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
-        borderRadius: BorderRadius.all(
-          Radius.circular(15.0),
-        ),
+        color: c.painel,
+        borderRadius: kTanRaioBloco,
+        border: Border.all(color: c.linha),
       ),
       child: child,
     );

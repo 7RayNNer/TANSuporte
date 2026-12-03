@@ -371,9 +371,10 @@ class _ToolbarTheme {
     );
   }
   static final defaultMenuButtonStyle = ButtonStyle(
-    backgroundColor: MaterialStatePropertyAll(Colors.transparent),
-    padding: MaterialStatePropertyAll(EdgeInsets.zero),
-    overlayColor: MaterialStatePropertyAll(Colors.transparent),
+    minimumSize: const MaterialStatePropertyAll(Size.zero),
+    backgroundColor: const MaterialStatePropertyAll(Colors.transparent),
+    padding: const MaterialStatePropertyAll(EdgeInsets.zero),
+    overlayColor: const MaterialStatePropertyAll(Colors.transparent),
   );
 
   static Widget borderWrapper(
@@ -387,6 +388,226 @@ class _ToolbarTheme {
         borderRadius: borderRadius,
       ),
       child: child,
+    );
+  }
+}
+
+class _ToolbarCompactScope extends InheritedWidget {
+  final bool compact;
+  const _ToolbarCompactScope({
+    required this.compact,
+    required Widget child,
+  }) : super(child: child);
+
+  static bool of(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_ToolbarCompactScope>()
+          ?.compact ??
+      false;
+
+  @override
+  bool updateShouldNotify(_ToolbarCompactScope oldWidget) =>
+      compact != oldWidget.compact;
+}
+
+ThemeData _tanToolbarMenuTheme(BuildContext context) {
+  final c = TanCores.of(context);
+  return Theme.of(context).copyWith(
+    menuButtonTheme: MenuButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: const MaterialStatePropertyAll(Size(64, 32)),
+        foregroundColor: MaterialStateProperty.resolveWith((states) =>
+            states.contains(MaterialState.disabled) ? c.dica : c.texto),
+        iconColor: MaterialStateProperty.resolveWith((states) =>
+            states.contains(MaterialState.disabled) ? c.dica : c.textoVar),
+        overlayColor: MaterialStateProperty.resolveWith((states) =>
+            states.contains(MaterialState.hovered) ||
+                    states.contains(MaterialState.focused)
+                ? c.bloco
+                : Colors.transparent),
+        textStyle: const MaterialStatePropertyAll(
+          TextStyle(
+            fontFamily: kTanFonte,
+            fontSize: 13,
+            fontWeight: FontWeight.w400,
+          ),
+        ),
+        shape: MaterialStatePropertyAll(RoundedRectangleBorder(
+            borderRadius:
+                BorderRadius.circular(_ToolbarTheme.menuButtonBorderRadius))),
+      ),
+    ),
+    dividerTheme: DividerThemeData(
+      space: _ToolbarTheme.dividerSpaceToAction,
+      color: c.linha,
+      thickness: 1,
+    ),
+    menuBarTheme: const MenuBarThemeData(
+      style: MenuStyle(
+        backgroundColor: MaterialStatePropertyAll(Colors.transparent),
+        surfaceTintColor: MaterialStatePropertyAll(Colors.transparent),
+        padding: MaterialStatePropertyAll(EdgeInsets.zero),
+        elevation: MaterialStatePropertyAll(0),
+        shape: MaterialStatePropertyAll(BeveledRectangleBorder()),
+      ),
+    ),
+  );
+}
+
+class _TanMonitorSwitchBar extends StatelessWidget {
+  final String id;
+  final FFI ffi;
+  const _TanMonitorSwitchBar({
+    Key? key,
+    required this.id,
+    required this.ffi,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = TanCores.of(context);
+    final pi = ffi.ffiModel.pi;
+    return Obx(() {
+      final count = pi.displays.length;
+      if (count <= 1) return const Offstage();
+      final activeDisplay = CurrentDisplayState.find(id).value;
+      final isIndividual = pi.isSupportMultiDisplay &&
+          bind.sessionGetDisplaysAsIndividualWindows(
+                  sessionId: ffi.sessionId) ==
+              'Y';
+      return Container(
+        height: 24,
+        margin: const EdgeInsets.symmetric(horizontal: 4),
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+          color: c.fundo,
+          borderRadius: kTanRaioPeca,
+          border: Border.all(color: c.linha),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: List.generate(count, (i) {
+            final selected = activeDisplay == i;
+            return Tooltip(
+              message: translate('#{${i + 1}} monitor'),
+              child: TanToque(
+                onTap: () {
+                  if (activeDisplay == i) return;
+                  if (isIndividual) {
+                    openMonitorInNewTabOrWindow(i, ffi.id, pi);
+                  } else {
+                    openMonitorInTheSameTab(i, ffi, pi, updateCursorPos: false);
+                  }
+                },
+                builder: (context, sobre) => Container(
+                  constraints: const BoxConstraints(minWidth: 20),
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? kTanLaranja
+                        : (sobre ? c.bloco : Colors.transparent),
+                    borderRadius: const BorderRadius.all(Radius.circular(2)),
+                  ),
+                  child: Text(
+                    '${i + 1}',
+                    style: tanTexto(
+                      context,
+                      size: 11.5,
+                      peso: selected ? FontWeight.w700 : FontWeight.w600,
+                      cor: selected ? Colors.white : c.textoVar,
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }),
+        ),
+      );
+    });
+  }
+}
+
+/// TAN! Suporte: controles da sessao embutidos na barra superior (Opcao 2).
+class RemoteTopBarControls extends StatelessWidget {
+  final String id;
+  final FFI ffi;
+  final ToolbarState state;
+
+  const RemoteTopBarControls({
+    Key? key,
+    required this.id,
+    required this.ffi,
+    required this.state,
+  }) : super(key: key);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = TanCores.of(context);
+    final pi = ffi.ffiModel.pi;
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider.value(value: ffi.ffiModel),
+        ChangeNotifierProvider.value(value: ffi.recordingModel),
+      ],
+      child: _ToolbarCompactScope(
+        compact: true,
+        child: Theme(
+          data: _tanToolbarMenuTheme(context),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Obx(() {
+                final privacyModeState = PrivacyModeState.find(id);
+                if ((privacyModeState.isEmpty ||
+                        allowDisplaySwitchInPrivacyMode(
+                            pi, privacyModeState.value)) &&
+                    pi.displaysCount.value > 1) {
+                  return _TanMonitorSwitchBar(id: id, ffi: ffi);
+                }
+                return const Offstage();
+              }),
+              if (!isWebDesktop) _MobileActionMenu(ffi: ffi),
+              _ControlMenu(id: id, ffi: ffi, state: state),
+              _DisplayMenu(
+                id: id,
+                ffi: ffi,
+                state: state,
+                setFullscreen: (v) => stateGlobal.setFullscreen(v),
+              ),
+              if (ffi.connType == ConnType.defaultConn)
+                _KeyboardMenu(id: id, ffi: ffi),
+              _ChatMenu(id: id, ffi: ffi),
+              if (!isWeb) _VoiceCallMenu(id: id, ffi: ffi),
+              if (!isWeb) _RecordMenu(),
+              Obx(() => _IconMenuButton(
+                    icon: Icon(
+                      stateGlobal.fullscreen.isTrue
+                          ? Icons.fullscreen_exit_rounded
+                          : Icons.fullscreen_rounded,
+                      size: 17,
+                      color: c.titulo,
+                    ),
+                    tooltip: stateGlobal.fullscreen.isTrue
+                        ? 'Exit Fullscreen'
+                        : 'Fullscreen',
+                    onPressed: () => stateGlobal
+                        .setFullscreen(!stateGlobal.fullscreen.value),
+                    color: _ToolbarTheme.blueColor,
+                    hoverColor: _ToolbarTheme.hoverBlueColor,
+                  )),
+              _CloseMenu(id: id, ffi: ffi),
+              Container(
+                width: 1,
+                height: 18,
+                margin: const EdgeInsets.symmetric(horizontal: 5),
+                color: c.linha,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -819,7 +1040,8 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     toolbarItems.add(_PinMenu(state: widget.state));
     toolbarItems.add(Obx(() {
       final privacyModeState = PrivacyModeState.find(widget.id);
-      if ((privacyModeState.isEmpty ||
+      if (!isHorizontal &&
+          (privacyModeState.isEmpty ||
               allowDisplaySwitchInPrivacyMode(pi, privacyModeState.value)) &&
           pi.displaysCount.value > 1 &&
           mainGetLocalBoolOptionSync(kOptionAllowMonitorSwitchMainToolbar)) {
@@ -837,11 +1059,13 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
       if ((privacyModeState.isEmpty ||
               allowDisplaySwitchInPrivacyMode(pi, privacyModeState.value)) &&
           pi.displaysCount.value > 1) {
-        return _MonitorMenu(
-            id: widget.id,
-            ffi: widget.ffi,
-            edge: edge,
-            setRemoteState: widget.setRemoteState);
+        return isHorizontal
+            ? _TanMonitorSwitchBar(id: widget.id, ffi: widget.ffi)
+            : _MonitorMenu(
+                id: widget.id,
+                ffi: widget.ffi,
+                edge: edge,
+                setRemoteState: widget.setRemoteState);
       } else {
         return Offstage();
       }
@@ -912,48 +1136,7 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     );
   }
 
-  ThemeData themeData() {
-    final c = TanCores.of(context);
-    return Theme.of(context).copyWith(
-      menuButtonTheme: MenuButtonThemeData(
-        style: ButtonStyle(
-          minimumSize: const MaterialStatePropertyAll(Size(64, 32)),
-          foregroundColor: MaterialStateProperty.resolveWith((states) =>
-              states.contains(MaterialState.disabled) ? c.dica : c.texto),
-          iconColor: MaterialStateProperty.resolveWith((states) =>
-              states.contains(MaterialState.disabled) ? c.dica : c.textoVar),
-          overlayColor: MaterialStateProperty.resolveWith((states) =>
-              states.contains(MaterialState.hovered) ||
-                      states.contains(MaterialState.focused)
-                  ? c.bloco
-                  : Colors.transparent),
-          textStyle: const MaterialStatePropertyAll(
-            TextStyle(
-              fontFamily: kTanFonte,
-              fontSize: 13,
-              fontWeight: FontWeight.w400,
-            ),
-          ),
-          shape: MaterialStatePropertyAll(RoundedRectangleBorder(
-              borderRadius:
-                  BorderRadius.circular(_ToolbarTheme.menuButtonBorderRadius))),
-        ),
-      ),
-      dividerTheme: DividerThemeData(
-        space: _ToolbarTheme.dividerSpaceToAction,
-        color: c.linha,
-        thickness: 1,
-      ),
-      menuBarTheme: MenuBarThemeData(
-          style: MenuStyle(
-        padding: MaterialStatePropertyAll(EdgeInsets.zero),
-        elevation: MaterialStatePropertyAll(0),
-        shape: MaterialStatePropertyAll(BeveledRectangleBorder()),
-      ).copyWith(
-              backgroundColor:
-                  Theme.of(context).menuBarTheme.style?.backgroundColor)),
-    );
-  }
+  ThemeData themeData() => _tanToolbarMenuTheme(context);
 }
 
 class _PinMenu extends StatelessWidget {
@@ -1752,6 +1935,17 @@ class _DisplayMenuState extends State<_DisplayMenu> {
     });
   }
 
+  static String _toggleLabel(Widget child) =>
+      child is Text ? (child.data ?? '') : '';
+
+  static bool _isEssentialDisplayToggle(Widget child) {
+    final label = _toggleLabel(child);
+    return label == translate('Mute') ||
+        label == translate('Enable file copy and paste') ||
+        label == translate('Disable clipboard') ||
+        label == translate('Show remote cursor');
+  }
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
@@ -1761,52 +1955,18 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         viewStyle(customPercent: _customPercent),
         scrollStyle(state, colorScheme),
         imageQuality(),
-        codec(),
         if (ffi.connType == ConnType.defaultConn)
           _ResolutionsMenu(
             id: widget.id,
             ffi: widget.ffi,
             screenAdjustor: _screenAdjustor,
           ),
-        if (showVirtualDisplayMenu(ffi) && ffi.connType == ConnType.defaultConn)
-          _SubmenuButton(
-            ffi: widget.ffi,
-            menuChildren: getVirtualDisplayMenuChildren(ffi, id, null),
-            child: Text(translate("Virtual display")),
-          ),
-        if (ffi.connType == ConnType.defaultConn) cursorToggles(),
-        Divider(),
-        toggles(),
+        codec(),
+        const Divider(),
+        _essentialToggles(),
+        const Divider(),
+        _advancedSubmenu(context),
       ];
-      // privacy mode
-      final privacyModeState = PrivacyModeState.find(id);
-      if (ffi.connType == ConnType.defaultConn &&
-          (pi.features.privacyMode || privacyModeState.isNotEmpty) &&
-          (ffiModel.keyboard || privacyModeState.isNotEmpty)) {
-        final privacyModeList =
-            toolbarPrivacyMode(privacyModeState, context, id, ffi);
-        if (privacyModeList.length == 1) {
-          menuChildren.add(CkbMenuButton(
-              value: privacyModeList[0].value,
-              onChanged: privacyModeList[0].onChanged,
-              child: privacyModeList[0].child,
-              ffi: ffi));
-        } else if (privacyModeList.length > 1) {
-          menuChildren.addAll([
-            Divider(),
-            _SubmenuButton(
-                ffi: widget.ffi,
-                child: Text(translate('Privacy mode')),
-                menuChildren: privacyModeList
-                    .map((e) => CkbMenuButton(
-                        value: e.value,
-                        onChanged: e.onChanged,
-                        child: e.child,
-                        ffi: ffi))
-                    .toList()),
-          ]);
-        }
-      }
       return menuChildren;
     }
 
@@ -2004,40 +2164,119 @@ class _DisplayMenuState extends State<_DisplayMenu> {
         });
   }
 
-  cursorToggles() {
+  Future<List<TToggleMenu>> _allCombinedToggles() async {
+    final results = await Future.wait([
+      if (ffi.connType == ConnType.defaultConn)
+        toolbarCursor(context, id, ffi)
+      else
+        Future.value(<TToggleMenu>[]),
+      toolbarDisplayToggle(context, id, ffi),
+    ]);
+    return [...results[0], ...results[1]];
+  }
+
+  Widget _essentialToggles() {
     return futureBuilder(
-        future: toolbarCursor(context, id, ffi),
+        future: _allCombinedToggles(),
         hasData: (data) {
-          final v = data as List<TToggleMenu>;
-          if (v.isEmpty) return Offstage();
-          return Column(children: [
-            Divider(),
-            ...v
+          final all = data as List<TToggleMenu>;
+          final essentials =
+              all.where((e) => _isEssentialDisplayToggle(e.child)).toList();
+          if (essentials.isEmpty) return const Offstage();
+          return Column(
+            children: essentials
                 .map((e) => CkbMenuButton(
                     value: e.value,
                     onChanged: e.onChanged,
                     child: e.child,
                     ffi: ffi))
                 .toList(),
-          ]);
+          );
         });
   }
 
-  toggles() {
-    return futureBuilder(
-        future: toolbarDisplayToggle(context, id, ffi),
-        hasData: (data) {
-          final v = data as List<TToggleMenu>;
-          if (v.isEmpty) return Offstage();
-          return Column(
-              children: v
-                  .map((e) => CkbMenuButton(
-                      value: e.value,
-                      onChanged: e.onChanged,
-                      child: e.child,
-                      ffi: ffi))
-                  .toList());
-        });
+  Widget _advancedSubmenu(BuildContext context) {
+    final privacyModeState = PrivacyModeState.find(id);
+    final hasPrivacy = ffi.connType == ConnType.defaultConn &&
+        (pi.features.privacyMode || privacyModeState.isNotEmpty) &&
+        (ffiModel.keyboard || privacyModeState.isNotEmpty);
+    final privacyModeList = hasPrivacy
+        ? toolbarPrivacyMode(privacyModeState, context, id, ffi)
+        : <TToggleMenu>[];
+
+    return _SubmenuButton(
+      ffi: widget.ffi,
+      child: const Text('Avançado'),
+      menuChildren: [
+        futureBuilder(
+            future: _allCombinedToggles(),
+            hasData: (data) {
+              final all = data as List<TToggleMenu>;
+              final extras = all
+                  .where((e) => !_isEssentialDisplayToggle(e.child))
+                  .toList();
+              if (extras.isEmpty) return const Offstage();
+              return Column(
+                children: extras
+                    .map((e) => CkbMenuButton(
+                        value: e.value,
+                        onChanged: e.onChanged,
+                        child: e.child,
+                        ffi: ffi))
+                    .toList(),
+              );
+            }),
+        if (showVirtualDisplayMenu(ffi) && ffi.connType == ConnType.defaultConn)
+          _SubmenuButton(
+            ffi: widget.ffi,
+            menuChildren: getVirtualDisplayMenuChildren(ffi, id, null),
+            child: Text(translate("Virtual display")),
+          ),
+        if (!isWeb && pi.isSupportMultiDisplay && pi.displays.length > 1) ...[
+          const Divider(),
+          MenuButton(
+            ffi: widget.ffi,
+            onPressed: () => openMonitorInTheSameTab(
+                kAllDisplayValue, ffi, pi,
+                updateCursorPos: false),
+            child: const Text('Ver todos os monitores juntos'),
+          ),
+          CkbMenuButton(
+            value: bind.sessionGetDisplaysAsIndividualWindows(
+                    sessionId: ffi.sessionId) ==
+                'Y',
+            onChanged: (value) async {
+              if (value == null) return;
+              await bind.sessionSetDisplaysAsIndividualWindows(
+                  sessionId: ffi.sessionId, value: value ? 'Y' : 'N');
+            },
+            ffi: ffi,
+            child: Text(translate('Show displays as individual windows')),
+          ),
+        ],
+        if (privacyModeList.length == 1)
+          CkbMenuButton(
+            value: privacyModeList[0].value,
+            onChanged: privacyModeList[0].onChanged,
+            child: privacyModeList[0].child,
+            ffi: ffi,
+          )
+        else if (privacyModeList.length > 1) ...[
+          const Divider(),
+          _SubmenuButton(
+            ffi: widget.ffi,
+            child: Text(translate('Privacy mode')),
+            menuChildren: privacyModeList
+                .map((e) => CkbMenuButton(
+                    value: e.value,
+                    onChanged: e.onChanged,
+                    child: e.child,
+                    ffi: ffi))
+                .toList(),
+          ),
+        ],
+      ],
+    );
   }
 }
 
@@ -3080,22 +3319,30 @@ class _IconMenuButtonState extends State<_IconMenuButton> {
   @override
   Widget build(BuildContext context) {
     assert(widget.assetName != null || widget.icon != null);
+    final compact = _ToolbarCompactScope.of(context);
+    final btnSize = compact ? 26.0 : _ToolbarTheme.buttonSize;
+    final svgSize = compact ? 18.0 : _ToolbarTheme.buttonSize;
     final (fundo, corIcone) = _tanCoresBotao(context, widget.color, hover);
     final icon = widget.icon ??
-        SvgPicture.asset(
-          widget.assetName!,
-          colorFilter: ColorFilter.mode(corIcone, BlendMode.srcIn),
-          width: _ToolbarTheme.buttonSize,
-          height: _ToolbarTheme.buttonSize,
+        Center(
+          child: SvgPicture.asset(
+            widget.assetName!,
+            colorFilter: ColorFilter.mode(corIcone, BlendMode.srcIn),
+            width: svgSize,
+            height: svgSize,
+          ),
         );
     var button = SizedBox(
-      width: widget.width ?? _ToolbarTheme.buttonSize,
-      height: _ToolbarTheme.buttonSize,
+      width: widget.width ?? btnSize,
+      height: btnSize,
       child: MenuItemButton(
           style: ButtonStyle(
-              backgroundColor: MaterialStatePropertyAll(Colors.transparent),
-              padding: MaterialStatePropertyAll(EdgeInsets.zero),
-              overlayColor: MaterialStatePropertyAll(Colors.transparent)),
+              minimumSize: const MaterialStatePropertyAll(Size.zero),
+              backgroundColor:
+                  const MaterialStatePropertyAll(Colors.transparent),
+              padding: const MaterialStatePropertyAll(EdgeInsets.zero),
+              overlayColor:
+                  const MaterialStatePropertyAll(Colors.transparent)),
           onHover: (value) => setState(() {
                 hover = value;
               }),
@@ -3113,8 +3360,10 @@ class _IconMenuButtonState extends State<_IconMenuButton> {
                     child: icon)),
           )),
     ).marginSymmetric(
-        horizontal: widget.hMargin ?? _ToolbarTheme.buttonHMargin,
-        vertical: widget.vMargin ?? _ToolbarTheme.buttonVMargin);
+        horizontal:
+            widget.hMargin ?? (compact ? 1.5 : _ToolbarTheme.buttonHMargin),
+        vertical:
+            widget.vMargin ?? (compact ? 0.0 : _ToolbarTheme.buttonVMargin));
     button = Tooltip(
       message: translate(widget.tooltip),
       child: button,
@@ -3166,17 +3415,22 @@ class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
   @override
   Widget build(BuildContext context) {
     assert(widget.svg != null || widget.icon != null);
+    final compact = _ToolbarCompactScope.of(context);
+    final btnSize = compact ? 26.0 : _ToolbarTheme.buttonSize;
+    final svgSize = compact ? 18.0 : _ToolbarTheme.buttonSize;
     final (fundo, corIcone) = _tanCoresBotao(context, widget.color, hover);
     final icon = widget.icon ??
-        SvgPicture.asset(
-          widget.svg!,
-          colorFilter: ColorFilter.mode(corIcone, BlendMode.srcIn),
-          width: _ToolbarTheme.buttonSize,
-          height: _ToolbarTheme.buttonSize,
+        Center(
+          child: SvgPicture.asset(
+            widget.svg!,
+            colorFilter: ColorFilter.mode(corIcone, BlendMode.srcIn),
+            width: svgSize,
+            height: svgSize,
+          ),
         );
     final button = SizedBox(
-        width: widget.width ?? _ToolbarTheme.buttonSize,
-        height: _ToolbarTheme.buttonSize,
+        width: widget.width ?? btnSize,
+        height: btnSize,
         child: SubmenuButton(
             menuStyle:
                 widget.menuStyle ?? _ToolbarTheme.defaultMenuStyle(context),
@@ -3201,8 +3455,8 @@ class _IconSubmenuButtonState extends State<_IconSubmenuButton> {
                 .toList()));
     return MenuBar(children: [
       button.marginSymmetric(
-          horizontal: _ToolbarTheme.buttonHMargin,
-          vertical: _ToolbarTheme.buttonVMargin)
+          horizontal: compact ? 1.5 : _ToolbarTheme.buttonHMargin,
+          vertical: compact ? 0.0 : _ToolbarTheme.buttonVMargin)
     ]);
   }
 }

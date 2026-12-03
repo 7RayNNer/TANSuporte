@@ -136,11 +136,12 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       body: DesktopTab(
         controller: tabController,
         onWindowCloseButton: handleWindowCloseButton,
+        afterTabs: const AddButton(),
         tail: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             _RelativeMouseModeHint(tabController: tabController),
-            const AddButton(),
+            _ActiveSessionTopBar(tabController: tabController),
           ],
         ),
         selectedBorderColor: kTanLaranja,
@@ -562,6 +563,36 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
 
 /// A widget that displays a hint in the tab bar when relative mouse mode is active.
 /// This helps users remember how to exit relative mouse mode.
+class _ActiveSessionTopBar extends StatelessWidget {
+  final DesktopTabController tabController;
+  const _ActiveSessionTopBar({required this.tabController});
+
+  @override
+  Widget build(BuildContext context) {
+    return Obx(() {
+      final s = tabController.state.value;
+      if (s.selected < 0 || s.selected >= s.tabs.length) {
+        return const SizedBox.shrink();
+      }
+      final page = s.tabs[s.selected].page;
+      if (page is! RemotePage) {
+        return const SizedBox.shrink();
+      }
+      return Obx(() {
+        final ffi = page.ffiNotifier.value;
+        if (ffi == null) {
+          return const SizedBox.shrink();
+        }
+        return RemoteTopBarControls(
+          id: page.id,
+          ffi: ffi,
+          state: page.toolbarState,
+        );
+      });
+    });
+  }
+}
+
 class _RelativeMouseModeHint extends StatelessWidget {
   final DesktopTabController tabController;
 

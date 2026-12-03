@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/desktop/widgets/tabbar_widget.dart';
 import 'package:flutter_hbb/models/model.dart';
 import 'package:flutter_hbb/models/terminal_model.dart';
@@ -195,38 +196,122 @@ class _TerminalPageState extends State<TerminalPage>
     );
   }
 
+  Future<void> _copySelection() async {
+    final selection = _terminalModel.terminalController.selection;
+    if (selection != null) {
+      final text = _terminalModel.terminal.buffer.getText(selection);
+      _terminalModel.terminalController.clearSelection();
+      await Clipboard.setData(ClipboardData(text: text));
+    }
+    _terminalFocusNode.requestFocus();
+  }
+
+  Future<void> _pasteClipboard() async {
+    final data = await Clipboard.getData('text/plain');
+    final text = data?.text;
+    if (text != null) {
+      _terminalModel.terminal.paste(text);
+    }
+    _terminalFocusNode.requestFocus();
+  }
+
+  Widget _termAction(BuildContext context, String label, VoidCallback onTap) {
+    final c = TanCores.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: 6),
+      child: TanToque(
+        onTap: onTap,
+        builder: (context, sobre) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: sobre ? c.blocoSobre : c.bloco,
+            borderRadius: kTanRaioPeca,
+          ),
+          child: Text(label, style: tanTexto(context, size: 11.5)),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final c = TanCores.of(context);
     return Scaffold(
-      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final heightPx = constraints.maxHeight;
-          return TerminalMouseInteraction(
-            _terminalModel.terminal,
-            controller: _terminalModel.terminalController,
-            focusNode: _terminalFocusNode,
-            // Note: autofocus is not used here because focus is managed manually
-            // via _onTabStateChanged() to handle tab switching properly.
-            backgroundOpacity: 0.7,
-            padding: _calculatePadding(heightPx),
-            onSecondaryTapDown: (details, offset) async {
-              final selection = _terminalModel.terminalController.selection;
-              if (selection != null) {
-                final text = _terminalModel.terminal.buffer.getText(selection);
-                _terminalModel.terminalController.clearSelection();
-                await Clipboard.setData(ClipboardData(text: text));
-              } else {
-                final data = await Clipboard.getData('text/plain');
-                final text = data?.text;
-                if (text != null) {
-                  _terminalModel.terminal.paste(text);
-                }
-              }
-            },
-          );
-        },
+      backgroundColor: const Color(0xFF0F1115),
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            decoration: BoxDecoration(
+              color: c.painel,
+              border: Border(bottom: BorderSide(color: c.linha)),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 7,
+                  height: 7,
+                  decoration: BoxDecoration(
+                    color: c.ok,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'Terminal remoto · ${widget.id}',
+                    overflow: TextOverflow.ellipsis,
+                    style: tanTexto(context, size: 12, cor: c.textoVar),
+                  ),
+                ),
+                _termAction(context, 'Copiar', _copySelection),
+                _termAction(context, 'Colar', _pasteClipboard),
+                _termAction(context, 'Limpar', () {
+                  _terminalModel.terminal.onOutput?.call('\x0c');
+                  _terminalFocusNode.requestFocus();
+                }),
+              ],
+            ),
+          ),
+          Expanded(
+            child: Container(
+              color: const Color(0xFF0F1115),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final heightPx = constraints.maxHeight;
+                  return TerminalMouseInteraction(
+                    _terminalModel.terminal,
+                    controller: _terminalModel.terminalController,
+                    focusNode: _terminalFocusNode,
+                    // Note: autofocus is not used here because focus is managed manually
+                    // via _onTabStateChanged() to handle tab switching properly.
+                    backgroundOpacity: 1.0,
+                    padding: _calculatePadding(heightPx),
+                    onSecondaryTapDown: (details, offset) async {
+                      final selection =
+                          _terminalModel.terminalController.selection;
+                      if (selection != null) {
+                        final text =
+                            _terminalModel.terminal.buffer.getText(selection);
+                        _terminalModel.terminalController.clearSelection();
+                        await Clipboard.setData(ClipboardData(text: text));
+                      } else {
+                        final data = await Clipboard.getData('text/plain');
+                        final text = data?.text;
+                        if (text != null) {
+                          _terminalModel.terminal.paste(text);
+                        }
+                      }
+                    },
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

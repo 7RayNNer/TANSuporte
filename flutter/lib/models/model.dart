@@ -12,6 +12,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_hbb/common/widgets/peers_view.dart';
 import 'package:flutter_hbb/consts.dart';
+import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/models/ab_model.dart';
 import 'package:flutter_hbb/models/chat_model.dart';
 import 'package:flutter_hbb/models/cm_file_model.dart';
@@ -991,16 +992,23 @@ class FfiModel with ChangeNotifier {
     reconnect(parent.target!.dialogManager, sessionId, false);
   }
 
-  /// Auto-retry check for "Remote desktop is offline" error.
+  /// Auto-retry check for "Remote desktop is offline" or transient drop errors.
   /// returns true to auto-retry, false otherwise.
   bool shouldAutoRetryOnOffline(
     String type,
     String title,
     String text,
   ) {
+    final lower = text.toLowerCase();
+    final isTransientError = text == 'Remote desktop is offline' ||
+        lower.contains('deadline has elapsed') ||
+        lower.contains('timed out') ||
+        lower.contains('10054') ||
+        lower.contains('reset by') ||
+        lower.contains('broken pipe');
     if (type == 'error' &&
         title == 'Connection Error' &&
-        text == 'Remote desktop is offline' &&
+        isTransientError &&
         _pi.isSet.isTrue) {
       // Auto retry for ~30s (server's peer offline threshold) when controlled peer's account changes
       // (e.g., signout, switch user, login into OS) causes temporary offline via websocket/tcp connection.
@@ -1150,7 +1158,7 @@ class FfiModel with ChangeNotifier {
       }
 
       final style =
-          ElevatedButton.styleFrom(backgroundColor: Colors.green[700]);
+          ElevatedButton.styleFrom(backgroundColor: kTanLaranja);
 
       return CustomAlertDialog(
         title: null,
@@ -1365,7 +1373,9 @@ class FfiModel with ChangeNotifier {
     _pi.hostname = evt['hostname'];
     _pi.platform = evt['platform'];
     _pi.sasEnabled = evt['sas_enabled'] == 'true';
-    final currentDisplay = int.parse(evt['current_display']);
+    final rawDisplay = int.parse(evt['current_display']);
+    final currentDisplay =
+        rawDisplay == kAllDisplayValue ? 0 : rawDisplay;
     if (_pi.primaryDisplay == kInvalidDisplayIndex) {
       _pi.primaryDisplay = currentDisplay;
     }
@@ -1429,14 +1439,15 @@ class FfiModel with ChangeNotifier {
       // Switching earlier can offset the view if the monitor sizes differ.
       // New monitor windows keep their selection in currentDisplay.
       final last = lastUserDisplay ?? _pi.currentDisplay;
+      final restoreTarget = last == kAllDisplayValue ? 0 : last;
       pendingMonitorRestore = (!isCache &&
-              last != currentDisplay &&
+              restoreTarget != rawDisplay &&
               bind.sessionGetUseAllMyDisplaysForTheRemoteSession(
                       sessionId: sessionId) !=
                   'Y' &&
-              ((last == kAllDisplayValue && _pi.displays.isNotEmpty) ||
-                  (last >= 0 && last < _pi.displays.length)))
-          ? last
+              restoreTarget >= 0 &&
+              restoreTarget < _pi.displays.length)
+          ? restoreTarget
           : null;
       // Fallback if the first image event never reaches this tab (multi-UI).
       _pendingRestoreTimer?.cancel();
