@@ -613,6 +613,7 @@ class _DesktopTabState extends State<DesktopTab>
       children: [
         Expanded(
             child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
                 // custom double tap handler
                 onTap: !isIncomingHomePage && showMaximize
                     ? () {
@@ -639,72 +640,75 @@ class _DesktopTabState extends State<DesktopTab>
                     setMovable(isMainWindow, false);
                   }
                 },
-                child: Row(
-                  children: [
-                    Offstage(
-                        offstage: !isMacOS,
-                        child: const SizedBox(
-                          width: 78,
-                        )),
-                    Offstage(
-                      offstage: kUseCompatibleUiMode || isMacOS,
-                      child: Row(children: [
-                        Offstage(
-                          offstage: !showLogo,
-                          child: loadIcon(16),
+                child: Container(
+                  color: Colors.transparent,
+                  child: Row(
+                    children: [
+                      Offstage(
+                          offstage: !isMacOS,
+                          child: const SizedBox(
+                            width: 78,
+                          )),
+                      Offstage(
+                        offstage: kUseCompatibleUiMode || isMacOS,
+                        child: Row(children: [
+                          Offstage(
+                            offstage: !showLogo,
+                            child: loadIcon(16),
+                          ),
+                          Offstage(
+                              offstage: !showTitle,
+                              child: Text(
+                                "TAN! Suporte",
+                                style: tanTexto(context,
+                                    size: 12.5,
+                                    peso: FontWeight.w700,
+                                    cor: TanCores.of(context).titulo),
+                              ).marginOnly(left: 4))
+                        ]).marginOnly(
+                          left: 5,
+                          right: 10,
                         ),
-                        Offstage(
-                            offstage: !showTitle,
-                            child: Text(
-                              "TAN! Suporte",
-                              style: tanTexto(context,
-                                  size: 12.5,
-                                  peso: FontWeight.w700,
-                                  cor: TanCores.of(context).titulo),
-                            ).marginOnly(left: 4))
-                      ]).marginOnly(
-                        left: 5,
-                        right: 10,
                       ),
-                    ),
-                    Expanded(
-                        child: Row(
-                      children: [
-                        Flexible(
-                          child: Listener(
-                              // handle mouse wheel
-                              onPointerSignal: (e) {
-                                if (e is PointerScrollEvent) {
-                                  final sc =
-                                      controller.state.value.scrollController;
-                                  if (!sc.canScroll) return;
-                                  _scrollDebounce.call(() {
-                                    double adjust = 2.5;
-                                    sc.animateTo(
-                                        sc.offset + e.scrollDelta.dy * adjust,
-                                        duration: Duration(milliseconds: 200),
-                                        curve: Curves.ease);
-                                  });
-                                }
-                              },
-                              child: _ListView(
-                                controller: controller,
-                                invisibleTabKeys: invisibleTabKeys,
-                                tabBuilder: tabBuilder,
-                                tabMenuBuilder: tabMenuBuilder,
-                                labelGetter: labelGetter,
-                                maxLabelWidth: maxLabelWidth,
-                                selectedTabBackgroundColor:
-                                    selectedTabBackgroundColor,
-                                unSelectedTabBackgroundColor:
-                                    unSelectedTabBackgroundColor,
-                                selectedBorderColor: selectedBorderColor,
-                              )),
-                        ),
-                        if (afterTabs != null) afterTabs!,
-                      ],
-                    )),
-                  ],
+                      Expanded(
+                          child: Row(
+                        children: [
+                          Flexible(
+                            child: Listener(
+                                // handle mouse wheel
+                                onPointerSignal: (e) {
+                                  if (e is PointerScrollEvent) {
+                                    final sc =
+                                        controller.state.value.scrollController;
+                                    if (!sc.canScroll) return;
+                                    _scrollDebounce.call(() {
+                                      double adjust = 2.5;
+                                      sc.animateTo(
+                                          sc.offset + e.scrollDelta.dy * adjust,
+                                          duration: Duration(milliseconds: 200),
+                                          curve: Curves.ease);
+                                    });
+                                  }
+                                },
+                                child: _ListView(
+                                  controller: controller,
+                                  invisibleTabKeys: invisibleTabKeys,
+                                  tabBuilder: tabBuilder,
+                                  tabMenuBuilder: tabMenuBuilder,
+                                  labelGetter: labelGetter,
+                                  maxLabelWidth: maxLabelWidth,
+                                  selectedTabBackgroundColor:
+                                      selectedTabBackgroundColor,
+                                  unSelectedTabBackgroundColor:
+                                      unSelectedTabBackgroundColor,
+                                  selectedBorderColor: selectedBorderColor,
+                                )),
+                          ),
+                          if (afterTabs != null) afterTabs!,
+                        ],
+                      )),
+                    ],
+                  ),
                 ))),
         // hide simulated action buttons when we in compatible ui mode, because of reusing system title bar.
         WindowActionPanel(

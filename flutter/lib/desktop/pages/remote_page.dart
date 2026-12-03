@@ -1315,7 +1315,7 @@ class _ImagePaintState extends State<ImagePaint> {
             Obx(() => Texture(
                   textureId: textureId.value,
                   filterQuality:
-                      isViewOriginal ? FilterQuality.none : FilterQuality.low,
+                      isViewOriginal ? FilterQuality.none : FilterQuality.high,
                 )),
             displays[i],
           ),
