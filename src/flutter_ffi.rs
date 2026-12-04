@@ -2736,24 +2736,9 @@ pub fn main_get_common(key: String) -> String {
                 "TAN-Suporte-Tecnico"
             };
             #[cfg(target_os = "windows")]
-            return match (
-                crate::platform::windows::is_msi_installed(),
-                crate::common::is_custom_client(),
-            ) {
-                (Ok(true), false) => match crate::platform::windows::release_arch_suffix() {
-                    Some(arch) => format!("{_exe_prefix}-{_version}-{arch}.msi"),
-                    None => "error:unsupported".to_owned(),
-                },
-                (Ok(true), true) | (Ok(false), _) => {
-                    match crate::platform::windows::release_arch_suffix() {
-                        Some(_) => format!("{_exe_prefix}-{_version}.exe"),
-                        None => "error:unsupported".to_owned(),
-                    }
-                }
-                (Err(e), _) => {
-                    log::error!("Failed to check if is msi: {}", e);
-                    format!("error:update-failed-check-msi-tip")
-                }
+            return match crate::platform::windows::release_arch_suffix() {
+                Some(_) => format!("{_exe_prefix}-{_version}.exe"),
+                None => "error:unsupported".to_owned(),
             };
             #[cfg(target_os = "macos")]
             {
