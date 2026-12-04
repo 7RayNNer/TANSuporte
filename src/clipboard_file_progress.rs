@@ -458,10 +458,9 @@ impl ClipboardFileProgressTracker {
             self.untracked_transferred = self.untracked_transferred.saturating_add(chunk_len);
         }
 
-        self.record_speed_sample(chunk_len, now);
-
         let total_bytes = batch.total_bytes();
         let transferred_bytes = batch.total_transferred() + self.untracked_transferred;
+        self.record_speed_sample(chunk_len, now);
         let has_more_pending = self.pending.values().any(|r| r.direction == dir);
 
         if total_bytes > 0 && transferred_bytes >= total_bytes && !has_more_pending {
