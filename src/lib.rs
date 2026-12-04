@@ -69,6 +69,8 @@ mod hbbs_http;
 
 #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 pub mod clipboard_file;
+#[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+pub mod clipboard_file_progress;
 
 pub mod privacy_mode;
 

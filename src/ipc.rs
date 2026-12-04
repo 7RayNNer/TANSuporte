@@ -370,6 +370,19 @@ pub enum Data {
     SyncConfig(Option<Box<(Config, Config2)>>),
     #[cfg(target_os = "windows")]
     ClipboardFile(ClipboardFile),
+    #[cfg(target_os = "windows")]
+    ClipboardFileContentsResponse {
+        msg_flags: i32,
+        stream_id: i32,
+        #[serde(skip)]
+        requested_data: Bytes,
+    },
+    #[cfg(target_os = "windows")]
+    ClipboardFormatDataResponse {
+        msg_flags: i32,
+        #[serde(skip)]
+        format_data: Bytes,
+    },
     ClipboardFileEnabled(bool),
     #[cfg(target_os = "windows")]
     ClipboardNonFile(Option<(String, Vec<ClipboardNonFile>)>),

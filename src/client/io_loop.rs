@@ -93,6 +93,8 @@ pub struct Remote<T: InvokeUiSession> {
     first_frame: bool,
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
     client_conn_id: i32, // used for file clipboard
+    #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+    clip_progress: crate::clipboard_file_progress::ClipboardFileProgressTracker,
     data_count: Arc<AtomicUsize>,
     video_format: CodecFormat,
     elevation_requested: bool,
@@ -143,6 +145,8 @@ impl<T: InvokeUiSession> Remote<T> {
             first_frame: false,
             #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
             client_conn_id: 0,
+            #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+            clip_progress: Default::default(),
             data_count: Arc::new(AtomicUsize::new(0)),
             video_format: CodecFormat::Unknown,
             stop_voice_call_sender: None,
@@ -370,6 +374,10 @@ impl<T: InvokeUiSession> Remote<T> {
                             if elapsed < 1000 {
                                 continue;
                             }
+                            #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+                            if let Some(json) = self.clip_progress.tick() {
+                                self.handler.update_clipboard_file_transfer(json);
+                            }
                             fps_instant = Instant::now();
                             let mut speed = self.data_count.swap(0, Ordering::Relaxed);
                             speed = speed * 1000 / elapsed as usize;
@@ -427,6 +435,10 @@ impl<T: InvokeUiSession> Remote<T> {
                 self.handler.on_establish_connection_error(err.to_string());
             }
         }
+        #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+        if let Some(json) = self.clip_progress.reset() {
+            self.handler.update_clipboard_file_transfer(json);
+        }
         self.handle_disconnected(round);
     }
 
@@ -470,6 +482,11 @@ impl<T: InvokeUiSession> Remote<T> {
                     title,
                     text,
                 } => {
+                    if text == "clipboard_wait_response_timeout_tip" {
+                        if let Some(json) = self.clip_progress.on_notify_timeout() {
+                            self.handler.update_clipboard_file_transfer(json);
+                        }
+                    }
                     self.handler.msgbox(&r#type, &title, &text, "");
                 }
                 // File-data responses bypass is_stopping_allowed, but still require login.
@@ -505,8 +522,13 @@ impl<T: InvokeUiSession> Remote<T> {
                         if matches!(&clip, clipboard::ClipboardFile::FormatList { .. }) {
                             self.initial_clipboard_pending = false;
                         }
+                        if let Some(json) = self.clip_progress.on_outgoing(&clip) {
+                            self.handler.update_clipboard_file_transfer(json);
+                        }
                         let msg = crate::clipboard_file::clip_2_msg(clip);
-                        allow_err!(peer.send(&msg).await);
+                        if let Err(err) = peer.send(&msg).await {
+                            log::warn!("Failed to send local clipboard message: {}", err);
+                        }
                     }
                 }
             },
@@ -735,6 +757,20 @@ impl<T: InvokeUiSession> Remote<T> {
             #[cfg(all(target_os = "windows", not(feature = "flutter")))]
             Data::ToggleClipboardFile => {
                 self.check_clipboard_file_context();
+            }
+            #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+            Data::CancelClipboardFile => {
+                let (stop_local, replies, ui_json) = self.clip_progress.cancel();
+                #[cfg(target_os = "windows")]
+                if stop_local {
+                    ContextSend::set_is_stopped();
+                }
+                for reply in replies {
+                    allow_err!(peer.send(&crate::clipboard_file::clip_2_msg(reply)).await);
+                }
+                if let Some(json) = ui_json {
+                    self.handler.update_clipboard_file_transfer(json);
+                }
             }
             #[cfg(not(any(target_os = "android", target_os = "ios")))]
             Data::InitialClipboard(generation, msg) => {
@@ -2593,6 +2629,16 @@ impl<T: InvokeUiSession> Remote<T> {
                 "Process clipboard message from server peer, stop: {}, is_stopping_allowed: {}, file_transfer_enabled: {}",
                 stop, is_stopping_allowed, file_transfer_enabled);
         if !stop {
+            let (suppress, fail_reply, ui_json) = self.clip_progress.on_incoming(&clip);
+            if let Some(json) = ui_json {
+                self.handler.update_clipboard_file_transfer(json);
+            }
+            if let Some(reply) = fail_reply {
+                allow_err!(_peer.send(&crate::clipboard_file::clip_2_msg(reply)).await);
+            }
+            if suppress {
+                return;
+            }
             #[cfg(any(
                 target_os = "windows",
                 all(target_os = "macos", feature = "unix-file-copy-paste")

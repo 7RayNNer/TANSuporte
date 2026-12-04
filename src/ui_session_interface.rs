@@ -412,6 +412,11 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg_out));
     }
 
+    #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+    pub fn cancel_clipboard_file(&self) {
+        self.send(Data::CancelClipboardFile);
+    }
+
     pub fn get_toggle_option(&self, name: String) -> bool {
         self.lc.read().unwrap().get_toggle_option(&name)
     }
@@ -1756,6 +1761,7 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn printer_request(&self, id: i32, path: String);
     fn handle_screenshot_resp(&self, sid: String, msg: String);
     fn handle_terminal_response(&self, response: TerminalResponse);
+    fn update_clipboard_file_transfer(&self, _json: String) {}
 }
 
 impl<T: InvokeUiSession> Deref for Session<T> {

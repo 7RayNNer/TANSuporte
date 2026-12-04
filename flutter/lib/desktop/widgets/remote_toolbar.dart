@@ -528,6 +528,377 @@ class _TanMonitorSwitchBar extends StatelessWidget {
   }
 }
 
+/// TAN! Suporte: indicador compacto de transferencia de arquivos via Ctrl+C/Ctrl+V (Opcao 1).
+class _TanClipboardTransferPill extends StatefulWidget {
+  final String id;
+  final FFI ffi;
+  final bool compact;
+
+  const _TanClipboardTransferPill({
+    Key? key,
+    required this.id,
+    required this.ffi,
+    this.compact = false,
+  }) : super(key: key);
+
+  @override
+  State<_TanClipboardTransferPill> createState() =>
+      _TanClipboardTransferPillState();
+}
+
+class _TanClipboardTransferPillState extends State<_TanClipboardTransferPill> {
+  final MenuController _menuController = MenuController();
+
+  static String _formatBytes(int bytes) {
+    if (bytes <= 0) return '0 B';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    double v = bytes.toDouble();
+    int idx = 0;
+    while (v >= 1024 && idx < units.length - 1) {
+      v /= 1024;
+      idx++;
+    }
+    final decimals = idx <= 1 ? 0 : 1;
+    return '${v.toStringAsFixed(decimals)} ${units[idx]}';
+  }
+
+  static String _formatSpeed(int bps) {
+    if (bps <= 0) return '';
+    return '${_formatBytes(bps)}/s';
+  }
+
+  static String _formatEta(ClipboardFileTransferInfo info) {
+    if (info.speedBps <= 0 ||
+        info.totalBytes <= 0 ||
+        info.transferredBytes >= info.totalBytes) {
+      return '';
+    }
+    final remainingSecs =
+        ((info.totalBytes - info.transferredBytes) / info.speedBps).ceil();
+    if (remainingSecs < 60) return '~${remainingSecs}s';
+    final mins = remainingSecs ~/ 60;
+    final secs = remainingSecs % 60;
+    return '~${mins}m ${secs}s';
+  }
+
+  Color _accentFor(TanCores c, ClipboardFileTransferInfo info) {
+    switch (info.state) {
+      case 'done':
+        return c.ok;
+      case 'error':
+        return c.bad;
+      case 'cancelled':
+        return c.dica;
+      default:
+        return kTanLaranja;
+    }
+  }
+
+  IconData _iconFor(ClipboardFileTransferInfo info) {
+    switch (info.state) {
+      case 'done':
+        return Icons.check_rounded;
+      case 'error':
+        return Icons.error_outline_rounded;
+      case 'cancelled':
+        return Icons.close_rounded;
+      default:
+        return info.direction == 'recv'
+            ? Icons.download_rounded
+            : Icons.upload_rounded;
+    }
+  }
+
+  String _pillLabel(ClipboardFileTransferInfo info) {
+    switch (info.state) {
+      case 'done':
+        return 'Copiado';
+      case 'error':
+        return 'Falhou';
+      case 'cancelled':
+        return 'Cancelado';
+      default:
+        final p = info.progress;
+        final pctText = p != null ? '${(p * 100).round()}%' : '...';
+        if (!widget.compact && info.totalFiles > 1) {
+          return '${info.fileIndex}/${info.totalFiles} · $pctText';
+        }
+        return pctText;
+    }
+  }
+
+  String _headerTitle(ClipboardFileTransferInfo info) {
+    switch (info.state) {
+      case 'done':
+        return 'Cópia concluída';
+      case 'error':
+        return 'Erro na cópia';
+      case 'cancelled':
+        return 'Cópia cancelada';
+      default:
+        return info.direction == 'recv'
+            ? 'Recebendo arquivos'
+            : 'Enviando arquivos';
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final key = ClipboardFileTransferState.tag(widget.id);
+    if (!Get.isRegistered<Rx<ClipboardFileTransferInfo>>(tag: key)) {
+      return const Offstage();
+    }
+    return Obx(() {
+      final info = ClipboardFileTransferState.find(widget.id).value;
+      if (info.state == 'idle') {
+        if (_menuController.isOpen) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && _menuController.isOpen) {
+              _menuController.close();
+            }
+          });
+        }
+        return const Offstage();
+      }
+
+      final c = TanCores.of(context);
+      final accent = _accentFor(c, info);
+      final isActive = info.state == 'active';
+      final progress = info.progress;
+      final speedText = _formatSpeed(info.speedBps);
+      final etaText = _formatEta(info);
+      final rightMetrics = [
+        if (speedText.isNotEmpty) speedText,
+        if (etaText.isNotEmpty) etaText,
+      ].join(' · ');
+
+      return MenuAnchor(
+        controller: _menuController,
+        style: MenuStyle(
+          backgroundColor: MaterialStatePropertyAll(c.painel),
+          surfaceTintColor: const MaterialStatePropertyAll(Colors.transparent),
+          side: MaterialStatePropertyAll(BorderSide(color: c.linha)),
+          padding: const MaterialStatePropertyAll(EdgeInsets.zero),
+          shape: const MaterialStatePropertyAll(
+              RoundedRectangleBorder(borderRadius: kTanRaioBloco)),
+          elevation: const MaterialStatePropertyAll(8),
+        ),
+        menuChildren: [
+          Container(
+            width: 280,
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(_iconFor(info), size: 15, color: accent),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        _headerTitle(info),
+                        style: tanTexto(context,
+                            size: 12.5, peso: FontWeight.w600, cor: c.titulo),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (info.totalFiles > 1)
+                      Text(
+                        '${info.fileIndex} de ${info.totalFiles}',
+                        style: tanTexto(context,
+                            size: 11.5, peso: FontWeight.w500, cor: c.textoVar),
+                      ),
+                  ],
+                ),
+                if (info.fileName.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    info.fileName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: tanTexto(context,
+                        size: 12, peso: FontWeight.w500, cor: c.texto),
+                  ),
+                ],
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: const BorderRadius.all(Radius.circular(2)),
+                  child: LinearProgressIndicator(
+                    minHeight: 4,
+                    value: isActive ? progress : (info.state == 'done' ? 1.0 : progress ?? 0.0),
+                    backgroundColor: c.fundo,
+                    valueColor: AlwaysStoppedAnimation<Color>(accent),
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      info.totalBytes > 0
+                          ? '${_formatBytes(info.transferredBytes)} / ${_formatBytes(info.totalBytes)}'
+                          : _formatBytes(info.transferredBytes),
+                      style: tanTexto(context, size: 11, cor: c.textoVar),
+                    ),
+                    if (rightMetrics.isNotEmpty)
+                      Text(
+                        rightMetrics,
+                        style: tanTexto(context, size: 11, cor: c.textoVar),
+                      ),
+                  ],
+                ),
+                if (info.error.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    info.error,
+                    style: tanTexto(context, size: 11.5, cor: c.bad),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Divider(height: 1, thickness: 1, color: c.linha),
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Área de transferência',
+                      style: tanTexto(context, size: 11, cor: c.dica),
+                    ),
+                    if (isActive)
+                      TanToque(
+                        onTap: () {
+                          _menuController.close();
+                          bind.sessionSetFlutterOption(
+                            sessionId: widget.ffi.sessionId,
+                            k: 'tan-cancel-clipboard-file',
+                            v: '1',
+                          );
+                        },
+                        builder: (context, sobre) => Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: sobre ? c.bloco : Colors.transparent,
+                            borderRadius: kTanRaioPeca,
+                            border: Border.all(color: c.linha),
+                          ),
+                          child: Text(
+                            'Cancelar',
+                            style: tanTexto(context,
+                                size: 11.5, peso: FontWeight.w600, cor: c.bad),
+                          ),
+                        ),
+                      )
+                    else
+                      TanToque(
+                        onTap: () {
+                          _menuController.close();
+                          if (Get.isRegistered<Rx<ClipboardFileTransferInfo>>(
+                              tag: key)) {
+                            final current =
+                                ClipboardFileTransferState.find(widget.id);
+                            current.value = ClipboardFileTransferInfo(
+                                seq: current.value.seq + 1);
+                          }
+                        },
+                        builder: (context, sobre) => Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: sobre ? c.bloco : Colors.transparent,
+                            borderRadius: kTanRaioPeca,
+                            border: Border.all(color: c.linha),
+                          ),
+                          child: Text(
+                            'Fechar',
+                            style: tanTexto(context,
+                                size: 11.5,
+                                peso: FontWeight.w500,
+                                cor: c.textoVar),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+        builder: (context, controller, child) => Tooltip(
+          message: info.fileName.isNotEmpty
+              ? '${_headerTitle(info)}: ${info.fileName}'
+              : _headerTitle(info),
+          child: TanToque(
+            onTap: () {
+              if (controller.isOpen) {
+                controller.close();
+              } else {
+                controller.open();
+              }
+            },
+            builder: (context, sobre) => Container(
+              height: 24,
+              margin: const EdgeInsets.symmetric(horizontal: 4),
+              decoration: BoxDecoration(
+                color: sobre ? c.bloco : c.fundo,
+                borderRadius: kTanRaioPeca,
+                border: Border.all(
+                  color: (info.state == 'error' || info.state == 'done')
+                      ? accent.withOpacity(0.7)
+                      : c.linha,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: kTanRaioPeca,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 7),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Icon(_iconFor(info), size: 13, color: accent),
+                          const SizedBox(width: 4),
+                          Text(
+                            _pillLabel(info),
+                            style: tanTexto(
+                              context,
+                              size: 11.5,
+                              peso: FontWeight.w600,
+                              cor: c.texto,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (isActive && progress != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: 2,
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: progress,
+                            child: Container(color: accent),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    });
+  }
+}
+
 /// TAN! Suporte: controles da sessao embutidos na barra superior (Opcao 2).
 class RemoteTopBarControls extends StatelessWidget {
   final String id;
@@ -558,6 +929,7 @@ class RemoteTopBarControls extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              _TanClipboardTransferPill(id: id, ffi: ffi),
               Obx(() {
                 final privacyModeState = PrivacyModeState.find(id);
                 if ((privacyModeState.isEmpty ||
@@ -1053,6 +1425,10 @@ class _RemoteToolbarState extends State<RemoteToolbar> {
     }
     if (!isWebDesktop) {
       toolbarItems.add(_MobileActionMenu(ffi: widget.ffi));
+    }
+    if (isHorizontal) {
+      toolbarItems.add(_TanClipboardTransferPill(
+          id: widget.id, ffi: widget.ffi, compact: true));
     }
 
     toolbarItems.add(Obx(() {

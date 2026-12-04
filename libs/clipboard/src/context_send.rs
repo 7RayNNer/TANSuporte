@@ -14,7 +14,7 @@ use crate::CliprdrServiceContext;
 #[cfg(target_os = "windows")]
 use crate::{platform::windows, ClipboardFile, CliprdrServiceContext};
 
-const CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS: u32 = 30;
+const CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS: u32 = 60;
 static IS_ENABLED: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {

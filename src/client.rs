@@ -4990,6 +4990,8 @@ pub enum Data {
     AddPortForward((i32, String, i32)),
     #[cfg(all(target_os = "windows", not(feature = "flutter")))]
     ToggleClipboardFile,
+    #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+    CancelClipboardFile,
     NewRDP,
     SetConfirmOverrideFile((i32, i32, bool, bool, bool)),
     AddJob((i32, JobType, String, String, i32, bool, bool)),

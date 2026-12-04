@@ -393,6 +393,13 @@ pub fn session_get_flutter_option(session_id: SessionID, k: String) -> Option<St
 }
 
 pub fn session_set_flutter_option(session_id: SessionID, k: String, v: String) {
+    #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+    if k == "tan-cancel-clipboard-file" {
+        if let Some(session) = sessions::get_session_by_session_id(&session_id) {
+            session.cancel_clipboard_file();
+        }
+        return;
+    }
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.save_flutter_option(k, v);
     }

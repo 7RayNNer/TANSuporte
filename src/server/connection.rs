@@ -418,6 +418,8 @@ pub struct Connection {
     session_last_recv_time: Option<Arc<Mutex<Instant>>>,
     chat_unanswered: bool,
     file_transferred: bool,
+    #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+    cliprdr_active_until: Option<Instant>,
     #[cfg(windows)]
     portable: PortableState,
     from_switch: bool,
@@ -623,6 +625,8 @@ impl Connection {
             session_last_recv_time: None,
             chat_unanswered: false,
             file_transferred: false,
+            #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+            cliprdr_active_until: None,
             #[cfg(windows)]
             portable: Default::default(),
             from_switch: false,
@@ -932,7 +936,19 @@ impl Connection {
                                     );
                                 }
                                 _ => {
-                                    allow_err!(conn.stream.send(&clip_2_msg(clip)).await);
+                                    if matches!(
+                                        &clip,
+                                        clipboard::ClipboardFile::FileContentsRequest { .. }
+                                            | clipboard::ClipboardFile::FileContentsResponse { .. }
+                                            | clipboard::ClipboardFile::FormatDataResponse { .. }
+                                    ) {
+                                        conn.cliprdr_active_until =
+                                            Some(Instant::now() + Duration::from_secs(30));
+                                        conn.stream.set_send_timeout(SEND_TIMEOUT_OTHER);
+                                    }
+                                    if let Err(err) = conn.stream.send(&clip_2_msg(clip)).await {
+                                        log::warn!("Failed to send clipboard file message: {}", err);
+                                    }
                                 }
                             }
                         }
@@ -1176,6 +1192,18 @@ impl Connection {
                     conn.file_remove_log_control.on_timer().drain(..).map(|x| conn.send_to_cm(x)).count();
                     #[cfg(feature = "hwcodec")]
                     conn.update_supported_encoding();
+                    #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
+                    if let Some(until) = conn.cliprdr_active_until {
+                        if Instant::now() >= until {
+                            conn.cliprdr_active_until = None;
+                            if conn.file_transfer.is_none()
+                                && !conn.terminal
+                                && !matches!(conn.lr.union, Some(login_request::Union::PortForward(_)))
+                            {
+                                conn.stream.set_send_timeout(SEND_TIMEOUT_VIDEO);
+                            }
+                        }
+                    }
                 }
                 _ = test_delay_timer.tick() => {
                     if last_recv_time.elapsed() >= SEC30 {
@@ -6407,6 +6435,27 @@ async fn start_ipc(
                                     conn_id,
                                 })?;
                             }
+                            #[cfg(target_os = "windows")]
+                            ipc::Data::ClipboardFileContentsResponse { msg_flags, stream_id, .. } => {
+                                let raw_data = stream.next_raw().await?;
+                                tx_from_cm.send(ipc::Data::ClipboardFile(
+                                    clipboard::ClipboardFile::FileContentsResponse {
+                                        msg_flags,
+                                        stream_id,
+                                        requested_data: raw_data.to_vec(),
+                                    },
+                                ))?;
+                            }
+                            #[cfg(target_os = "windows")]
+                            ipc::Data::ClipboardFormatDataResponse { msg_flags, .. } => {
+                                let raw_data = stream.next_raw().await?;
+                                tx_from_cm.send(ipc::Data::ClipboardFile(
+                                    clipboard::ClipboardFile::FormatDataResponse {
+                                        msg_flags,
+                                        format_data: raw_data.to_vec(),
+                                    },
+                                ))?;
+                            }
                             _ => {
                                 tx_from_cm.send(data)?;
                             }
@@ -6425,6 +6474,43 @@ async fn start_ipc(
                                 stream.send(&Data::FS(ipc::FS::WriteBlock{id, file_num, data: Bytes::new(), compressed})).await?;
                                 stream.send_raw(data).await?;
                         } else {
+                            #[cfg(target_os = "windows")]
+                            match data {
+                                Data::ClipboardFile(
+                                    clipboard::ClipboardFile::FileContentsResponse {
+                                        msg_flags,
+                                        stream_id,
+                                        requested_data,
+                                    },
+                                ) => {
+                                    stream
+                                        .send(&Data::ClipboardFileContentsResponse {
+                                            msg_flags,
+                                            stream_id,
+                                            requested_data: Bytes::new(),
+                                        })
+                                        .await?;
+                                    stream.send_raw(Bytes::from(requested_data)).await?;
+                                }
+                                Data::ClipboardFile(
+                                    clipboard::ClipboardFile::FormatDataResponse {
+                                        msg_flags,
+                                        format_data,
+                                    },
+                                ) => {
+                                    stream
+                                        .send(&Data::ClipboardFormatDataResponse {
+                                            msg_flags,
+                                            format_data: Bytes::new(),
+                                        })
+                                        .await?;
+                                    stream.send_raw(Bytes::from(format_data)).await?;
+                                }
+                                other => {
+                                    stream.send(&other).await?;
+                                }
+                            }
+                            #[cfg(not(target_os = "windows"))]
                             stream.send(&data).await?;
                         }
                     }

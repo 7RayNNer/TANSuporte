@@ -644,6 +644,45 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         ContextSend::enqueue_server_clip_file(self.conn_id, _clip);
                                     }
                                 }
+                                #[cfg(target_os = "windows")]
+                                Data::ClipboardFileContentsResponse { msg_flags, stream_id, .. } => {
+                                    let raw = match self.stream.next_raw().await {
+                                        Ok(b) => b,
+                                        Err(e) => {
+                                            log::error!("failed to read clipboard raw data: {}", e);
+                                            break;
+                                        }
+                                    };
+                                    if !is_authorized {
+                                        log::debug!("Clipboard message from client peer, but not authorized");
+                                        continue;
+                                    }
+                                    let clip = clipboard::ClipboardFile::FileContentsResponse {
+                                        msg_flags,
+                                        stream_id,
+                                        requested_data: raw.to_vec(),
+                                    };
+                                    ContextSend::enqueue_server_clip_file(self.conn_id, clip);
+                                }
+                                #[cfg(target_os = "windows")]
+                                Data::ClipboardFormatDataResponse { msg_flags, .. } => {
+                                    let raw = match self.stream.next_raw().await {
+                                        Ok(b) => b,
+                                        Err(e) => {
+                                            log::error!("failed to read clipboard raw format data: {}", e);
+                                            break;
+                                        }
+                                    };
+                                    if !is_authorized {
+                                        log::debug!("Clipboard message from client peer, but not authorized");
+                                        continue;
+                                    }
+                                    let clip = clipboard::ClipboardFile::FormatDataResponse {
+                                        msg_flags,
+                                        format_data: raw.to_vec(),
+                                    };
+                                    ContextSend::enqueue_server_clip_file(self.conn_id, clip);
+                                }
                                 Data::ClipboardFileEnabled(_enabled) => {
                                     #[cfg(target_os = "windows")]
                                     {
@@ -742,6 +781,54 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                         }
                         if let Err(e) = self.stream.send_raw(data.clone()).await {
                             log::error!("error sending FileBlockFromCM data: {}", e);
+                            break;
+                        }
+                        continue;
+                    }
+                    #[cfg(target_os = "windows")]
+                    if let Data::ClipboardFile(clipboard::ClipboardFile::FileContentsResponse {
+                        msg_flags,
+                        stream_id,
+                        requested_data,
+                    }) = data
+                    {
+                        if let Err(e) = self
+                            .stream
+                            .send(&Data::ClipboardFileContentsResponse {
+                                msg_flags,
+                                stream_id,
+                                requested_data: bytes::Bytes::new(),
+                            })
+                            .await
+                        {
+                            log::error!("error sending ClipboardFileContentsResponse metadata: {}", e);
+                            break;
+                        }
+                        if let Err(e) = self.stream.send_raw(bytes::Bytes::from(requested_data)).await {
+                            log::error!("error sending ClipboardFileContentsResponse data: {}", e);
+                            break;
+                        }
+                        continue;
+                    }
+                    #[cfg(target_os = "windows")]
+                    if let Data::ClipboardFile(clipboard::ClipboardFile::FormatDataResponse {
+                        msg_flags,
+                        format_data,
+                    }) = data
+                    {
+                        if let Err(e) = self
+                            .stream
+                            .send(&Data::ClipboardFormatDataResponse {
+                                msg_flags,
+                                format_data: bytes::Bytes::new(),
+                            })
+                            .await
+                        {
+                            log::error!("error sending ClipboardFormatDataResponse metadata: {}", e);
+                            break;
+                        }
+                        if let Err(e) = self.stream.send_raw(bytes::Bytes::from(format_data)).await {
+                            log::error!("error sending ClipboardFormatDataResponse data: {}", e);
                             break;
                         }
                         continue;

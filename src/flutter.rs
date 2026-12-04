@@ -735,6 +735,10 @@ impl InvokeUiSession for FlutterHandler {
         self.push_event("fingerprint", &[("fingerprint", &fingerprint)], &[]);
     }
 
+    fn update_clipboard_file_transfer(&self, json: String) {
+        self.push_event("clipboard_file_transfer", &[("data", &json)], &[]);
+    }
+
     fn job_error(&self, id: i32, err: String, file_num: i32) {
         self.push_event(
             "job_error",

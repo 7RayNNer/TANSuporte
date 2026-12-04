@@ -60,6 +60,9 @@
 /* Largest range served in one request, here and by the unix file server (MAX_RANGE_READ in
  * serv_files.rs). Larger IStream reads are split into requests of this size. */
 #define WF_CLIPRDR_MAX_RANGE_READ (16u * 1024u * 1024u)
+/* Client IStream::Read requests smaller 256 KiB slices so slow links never starve
+ * heartbeats or video while keeping WF_CLIPRDR_MAX_RANGE_READ on the server side. */
+#define WF_CLIPRDR_CLIENT_READ_CHUNK (256u * 1024u)
 static const WCHAR WF_CLIPRDR_SUPERSCRIPT_DIGITS[] = L"\x00B9\x00B2\x00B3";
 static const WCHAR WF_CLIPRDR_INVALID_FILE_NAME_CHARS[] = L"<>:\"|?*";
 
@@ -596,7 +599,7 @@ static HRESULT STDMETHODCALLTYPE CliprdrStream_Read(IStream *This, void *pv, ULO
 	if (instance->m_lOffset.QuadPart >= instance->m_lSize.QuadPart)
 		return S_FALSE;
 
-	if (cb > WF_CLIPRDR_MAX_RANGE_READ)
+	if (cb > WF_CLIPRDR_CLIENT_READ_CHUNK)
 		return wf_cliprdr_stream_read_split(This, (BYTE *)pv, cb, pcbRead);
 
 	ret = cliprdr_send_request_filecontents(clipboard, instance->m_connID, instance->m_streamId,
@@ -650,7 +653,7 @@ static HRESULT wf_cliprdr_stream_read_split(IStream *This, BYTE *pv, ULONG cb, U
 
 	while (total < cb && hr == S_OK)
 	{
-		chunk = cb - total < WF_CLIPRDR_MAX_RANGE_READ ? cb - total : WF_CLIPRDR_MAX_RANGE_READ;
+		chunk = cb - total < WF_CLIPRDR_CLIENT_READ_CHUNK ? cb - total : WF_CLIPRDR_CLIENT_READ_CHUNK;
 		n = 0;
 		hr = CliprdrStream_Read(This, pv + total, chunk, &n);
 		total += n;

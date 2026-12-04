@@ -395,6 +395,8 @@ class FfiModel with ChangeNotifier {
         parent.target?.serverModel.onClientRemove(evt);
       } else if (name == 'update_quality_status') {
         parent.target?.qualityMonitorModel.updateQualityStatus(evt);
+      } else if (name == 'clipboard_file_transfer') {
+        _handleClipboardFileTransfer(evt, peerId);
       } else if (name == 'update_block_input_state') {
         updateBlockInputState(evt, peerId);
       } else if (name == 'update_privacy_mode') {
@@ -474,6 +476,37 @@ class FfiModel with ChangeNotifier {
         debugPrint('Event is not handled in the fixed branch: $name');
       }
     };
+  }
+
+  void _handleClipboardFileTransfer(
+      Map<String, dynamic> evt, String peerId) {
+    final key = ClipboardFileTransferState.tag(peerId);
+    if (!Get.isRegistered<Rx<ClipboardFileTransferInfo>>(tag: key)) {
+      return;
+    }
+    try {
+      final raw = evt['data']?.toString() ?? '';
+      if (raw.isEmpty) return;
+      final decoded = json.decode(raw);
+      if (decoded is! Map<String, dynamic>) return;
+      final rx = ClipboardFileTransferState.find(peerId);
+      final nextSeq = rx.value.seq + 1;
+      final info = ClipboardFileTransferInfo.fromMap(decoded, nextSeq);
+      rx.value = info;
+
+      if (info.state == 'done' || info.state == 'cancelled') {
+        Future.delayed(const Duration(seconds: 4), () {
+          if (Get.isRegistered<Rx<ClipboardFileTransferInfo>>(tag: key)) {
+            final current = ClipboardFileTransferState.find(peerId);
+            if (current.value.seq == nextSeq) {
+              current.value = ClipboardFileTransferInfo(seq: nextSeq + 1);
+            }
+          }
+        });
+      }
+    } catch (e) {
+      debugPrint('Failed to handle clipboard_file_transfer: $e');
+    }
   }
 
   _handleScreenshot(
