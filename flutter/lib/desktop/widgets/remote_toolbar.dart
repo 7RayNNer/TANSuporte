@@ -651,13 +651,6 @@ class _TanClipboardTransferPillState extends State<_TanClipboardTransferPill> {
     return Obx(() {
       final info = ClipboardFileTransferState.find(widget.id).value;
       if (info.state == 'idle') {
-        if (_menuController.isOpen) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted && _menuController.isOpen) {
-              _menuController.close();
-            }
-          });
-        }
         return const Offstage();
       }
 
