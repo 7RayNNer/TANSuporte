@@ -22,9 +22,78 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
     final ajustar =
         bind.mainGetUserDefaultOption(key: kOptionViewStyle) == 'adaptive';
     final abas = mainGetLocalBoolOptionSync(kOptionOpenNewConnInTabs);
+    final multiMonitorMode = getTanMultiMonitorMode();
     final permitirConfigRemota =
         bind.mainGetOptionSync(key: kOptionAllowRemoteConfigModification) !=
             'N';
+
+    Widget opcaoMultiMonitor(String valor, String titulo, String desc) {
+      final c = TanCores.of(context);
+      final selecionado = multiMonitorMode == valor;
+      return TanToque(
+        onTap: () async {
+          await bind.setLocalFlutterOption(
+              k: kOptionTanMultiMonitorMode, v: valor);
+          setState(() {});
+        },
+        builder: (context, sobre) => Container(
+          margin: const EdgeInsets.only(bottom: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: selecionado
+                ? kTanLaranja.withOpacity(0.10)
+                : (sobre ? c.bloco : c.painel),
+            borderRadius: kTanRaioBloco,
+            border: Border.all(
+              color: selecionado ? kTanLaranja : c.linha,
+              width: selecionado ? 1.5 : 1,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 15,
+                height: 15,
+                margin: const EdgeInsets.only(top: 1, right: 10),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selecionado ? kTanLaranja : c.dica,
+                    width: selecionado ? 4.5 : 1.5,
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      titulo,
+                      style: tanTexto(
+                        context,
+                        size: 13,
+                        peso: FontWeight.w600,
+                        cor: c.texto,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      desc,
+                      style: tanTexto(
+                        context,
+                        size: 12,
+                        cor: c.textoVar,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     permissao(String rotulo, String chave, {bool ultima = false}) => TanLinha(
           rotulo: rotulo,
@@ -108,6 +177,24 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
                   setState(() {});
                 },
               ),
+            ),
+            const SizedBox(height: 18),
+            const TanRotulo('Quando o cliente tiver 2 ou mais monitores'),
+            const SizedBox(height: 4),
+            opcaoMultiMonitor(
+              kTanMultiMonitorSingleExtend,
+              '1 janela + botão "2ª tela" (Padrão)',
+              'Conecta sempre em 1 janela trocando 1 | 2. Quando quiser ver os dois monitores ao mesmo tempo, 1 clique abre a outra tela no seu 2º monitor.',
+            ),
+            opcaoMultiMonitor(
+              kTanMultiMonitorSingleOnly,
+              'Sempre em 1 janela (não ocupa seu 2º monitor)',
+              'Mantém tudo em 1 janela com 1 | 2 | 1+2 e um atalho discreto no canto para alternar de tela.',
+            ),
+            opcaoMultiMonitor(
+              kTanMultiMonitorAutoExtend,
+              'Abrir direto nos seus 2 monitores',
+              'Ao conectar (se você também tiver 2 monitores), já abre Tela 1 no seu Monitor 1 e Tela 2 no seu Monitor 2 em janelas maximizadas.',
             ),
             const SizedBox(height: 26),
             const TanSubtitulo('Quando alguém acessar este computador'),

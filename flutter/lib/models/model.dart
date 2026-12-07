@@ -1571,9 +1571,21 @@ class FfiModel with ChangeNotifier {
   }
 
   tryUseAllMyDisplaysForTheRemoteSession(String peerId) async {
-    if (bind.sessionGetUseAllMyDisplaysForTheRemoteSession(
-            sessionId: sessionId) !=
-        'Y') {
+    final useAllLegacy =
+        bind.sessionGetUseAllMyDisplaysForTheRemoteSession(
+                sessionId: sessionId) ==
+            'Y';
+    final tanAutoExtend = !useAllLegacy &&
+        isDesktop &&
+        !isWebDesktop &&
+        getTanMultiMonitorMode() == kTanMultiMonitorAutoExtend &&
+        bind.peerGetSessionsCount(
+                id: peerId,
+                connType: (parent.target?.connType ?? ConnType.defaultConn)
+                    .index) <=
+            1;
+
+    if (!useAllLegacy && !tanAutoExtend) {
       return;
     }
 
@@ -1583,6 +1595,35 @@ class FfiModel with ChangeNotifier {
 
     final screenRectList = await getScreenRectList();
     if (screenRectList.length <= 1) {
+      return;
+    }
+
+    if (tanAutoExtend) {
+      bind.sessionSwitchDisplay(
+        isDesktop: isDesktop,
+        sessionId: sessionId,
+        value: Int32List.fromList([0]),
+      );
+      _pi.currentDisplay = 0;
+      try {
+        CurrentDisplayState.find(peerId).value = 0;
+      } catch (e) {
+        //
+      }
+      final wc = WindowController.fromWindowId(stateGlobal.windowId);
+      await wc.maximize();
+      final otherScreen = await findOtherLocalScreenRect();
+      openMonitorInNewTabOrWindow(
+        1,
+        peerId,
+        _pi,
+        screenRect: otherScreen ?? screenRectList[1],
+        maximizeOnScreen: true,
+      );
+      final extTag = ExtendedMonitorState.tag(peerId);
+      if (Get.isRegistered<RxBool>(tag: extTag)) {
+        ExtendedMonitorState.find(peerId).value = true;
+      }
       return;
     }
 

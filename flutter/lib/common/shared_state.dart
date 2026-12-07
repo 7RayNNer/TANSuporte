@@ -421,6 +421,50 @@ class ClipboardFileTransferState {
       Get.find<Rx<ClipboardFileTransferInfo>>(tag: tag(id));
 }
 
+class ExtendedMonitorState {
+  static String tag(String id) => 'tan_extended_monitor_$id';
+
+  static void init(String id) {
+    final key = tag(id);
+    if (!Get.isRegistered<RxBool>(tag: key)) {
+      Get.put<RxBool>(false.obs, tag: key);
+    } else {
+      Get.find<RxBool>(tag: key).value = false;
+    }
+  }
+
+  static void delete(String id) {
+    final key = tag(id);
+    if (Get.isRegistered<RxBool>(tag: key)) {
+      Get.delete<RxBool>(tag: key);
+    }
+  }
+
+  static RxBool find(String id) => Get.find<RxBool>(tag: tag(id));
+}
+
+class TanMonitorPipState {
+  static String tag(String id) => 'tan_monitor_pip_$id';
+
+  static void init(String id) {
+    final key = tag(id);
+    if (!Get.isRegistered<RxBool>(tag: key)) {
+      Get.put<RxBool>(true.obs, tag: key);
+    } else {
+      Get.find<RxBool>(tag: key).value = true;
+    }
+  }
+
+  static void delete(String id) {
+    final key = tag(id);
+    if (Get.isRegistered<RxBool>(tag: key)) {
+      Get.delete<RxBool>(tag: key);
+    }
+  }
+
+  static RxBool find(String id) => Get.find<RxBool>(tag: tag(id));
+}
+
 initSharedStates(String id) {
   PrivacyModeState.init(id);
   BlockInputState.init(id);
@@ -433,6 +477,8 @@ initSharedStates(String id) {
   PeerBoolOption.init(id, kOptionZoomCursor, () => false);
   UnreadChatCountState.init(id);
   ClipboardFileTransferState.init(id);
+  ExtendedMonitorState.init(id);
+  TanMonitorPipState.init(id);
   if (isMobile) ConnectionTypeState.init(id); // desktop in other places
 }
 
@@ -448,5 +494,7 @@ removeSharedStates(String id) {
   PeerBoolOption.delete(id, kOptionZoomCursor);
   UnreadChatCountState.delete(id);
   ClipboardFileTransferState.delete(id);
+  ExtendedMonitorState.delete(id);
+  TanMonitorPipState.delete(id);
   if (isMobile) ConnectionTypeState.delete(id);
 }

@@ -839,8 +839,26 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         final displayCount = args['display_count'] as int;
         final windowType = args['window_type'] as int;
         final screenRect = parseParamScreenRect(args);
+        final maximizeOnScreen = args['maximize_on_screen'] == true;
         await rustDeskWinManager.openMonitorSession(
-            windowId, peerId, display, displayCount, screenRect, windowType);
+            windowId, peerId, display, displayCount, screenRect, windowType,
+            maximizeOnScreen: maximizeOnScreen);
+      } else if (call.method == kWindowEventClosePeerMonitorWindows) {
+        final args = jsonDecode(call.arguments);
+        final keepWindowId = args['window_id'] as int;
+        final peerId = args['peer_id'] as String;
+        await rustDeskWinManager.closePeerMonitorWindows(keepWindowId, peerId);
+      } else if (call.method == kWindowEventSwapPeerDisplays) {
+        final args = jsonDecode(call.arguments);
+        final peerId = args['peer_id'] as String;
+        await rustDeskWinManager.swapPeerDisplays(peerId);
+      } else if (call.method == kWindowEventPeerMonitorExtended) {
+        final args = jsonDecode(call.arguments);
+        final peerId = args['peer_id'] as String;
+        final extended = args['extended'] == true;
+        final fromId = args['from_window_id'] as int?;
+        await rustDeskWinManager.notifyPeerMonitorExtended(peerId, extended,
+            excludeWindowId: fromId);
       } else if (call.method == kWindowEventRemoteWindowCoords) {
         final windowId = int.tryParse(call.arguments);
         if (windowId != null) {

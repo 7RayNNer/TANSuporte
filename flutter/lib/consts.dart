@@ -79,6 +79,17 @@ const String kWindowEventSetFullscreen = "set_fullscreen";
 const String kWindowEventMoveTabToNewWindow = "move_tab_to_new_window";
 const String kWindowEventGetCachedSessionData = "get_cached_session_data";
 const String kWindowEventOpenMonitorSession = "open_monitor_session";
+const String kWindowEventClosePeerMonitorWindows =
+    "close_peer_monitor_windows";
+const String kWindowEventSwapPeerDisplays = "swap_peer_displays";
+const String kWindowEventClosePeerTab = "close_peer_tab";
+const String kWindowEventSwitchPeerDisplay = "switch_peer_display";
+const String kWindowEventPeerMonitorExtended = "peer_monitor_extended";
+
+const String kOptionTanMultiMonitorMode = "tan_multi_monitor_mode";
+const String kTanMultiMonitorSingleExtend = "single_extend";
+const String kTanMultiMonitorSingleOnly = "single_only";
+const String kTanMultiMonitorAutoExtend = "auto_extend";
 
 const String kOptionViewStyle = "view_style";
 const String kOptionScrollStyle = "scroll_style";

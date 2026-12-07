@@ -471,58 +471,178 @@ class _TanMonitorSwitchBar extends StatelessWidget {
       final count = pi.displays.length;
       if (count <= 1) return const Offstage();
       final activeDisplay = CurrentDisplayState.find(id).value;
-      final isIndividual = pi.isSupportMultiDisplay &&
-          bind.sessionGetDisplaysAsIndividualWindows(
-                  sessionId: ffi.sessionId) ==
-              'Y';
-      return Container(
-        height: 24,
-        margin: const EdgeInsets.symmetric(horizontal: 4),
-        padding: const EdgeInsets.all(2),
-        decoration: BoxDecoration(
-          color: c.fundo,
-          borderRadius: kTanRaioPeca,
-          border: Border.all(color: c.linha),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: List.generate(count, (i) {
-            final selected = activeDisplay == i;
-            return Tooltip(
-              message: translate('#{${i + 1}} monitor'),
-              child: TanToque(
-                onTap: () {
-                  if (activeDisplay == i) return;
-                  if (isIndividual) {
-                    openMonitorInNewTabOrWindow(i, ffi.id, pi);
-                  } else {
-                    openMonitorInTheSameTab(i, ffi, pi, updateCursorPos: false);
-                  }
-                },
-                builder: (context, sobre) => Container(
-                  constraints: const BoxConstraints(minWidth: 20),
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? kTanLaranja
-                        : (sobre ? c.bloco : Colors.transparent),
-                    borderRadius: const BorderRadius.all(Radius.circular(2)),
-                  ),
-                  child: Text(
-                    '${i + 1}',
-                    style: tanTexto(
-                      context,
-                      size: 11.5,
-                      peso: selected ? FontWeight.w700 : FontWeight.w600,
-                      cor: selected ? Colors.white : c.textoVar,
-                    ),
-                  ),
+      final mode = getTanMultiMonitorMode();
+      final extTag = ExtendedMonitorState.tag(id);
+      final isExtended = Get.isRegistered<RxBool>(tag: extTag)
+          ? ExtendedMonitorState.find(id).value
+          : false;
+      final pipTag = TanMonitorPipState.tag(id);
+      final pipVisible = Get.isRegistered<RxBool>(tag: pipTag)
+          ? TanMonitorPipState.find(id).value
+          : true;
+
+      Widget segItem({
+        required String label,
+        required String tooltip,
+        required bool selected,
+        required VoidCallback onTap,
+      }) {
+        return Tooltip(
+          message: tooltip,
+          child: TanToque(
+            onTap: onTap,
+            builder: (context, sobre) => Container(
+              constraints: const BoxConstraints(minWidth: 20),
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected
+                    ? kTanLaranja
+                    : (sobre ? c.bloco : Colors.transparent),
+                borderRadius: const BorderRadius.all(Radius.circular(2)),
+              ),
+              child: Text(
+                label,
+                style: tanTexto(
+                  context,
+                  size: 11.5,
+                  peso: selected ? FontWeight.w700 : FontWeight.w600,
+                  cor: selected ? Colors.white : c.textoVar,
                 ),
               ),
-            );
-          }),
-        ),
+            ),
+          ),
+        );
+      }
+
+      Widget smallAction({
+        required IconData icon,
+        required String tooltip,
+        bool active = false,
+        required VoidCallback onTap,
+      }) {
+        return Tooltip(
+          message: tooltip,
+          child: TanToque(
+            onTap: onTap,
+            builder: (context, sobre) => Container(
+              height: 24,
+              width: 26,
+              margin: const EdgeInsets.only(left: 3),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: active
+                    ? kTanLaranja.withOpacity(0.16)
+                    : (sobre ? c.bloco : c.fundo),
+                borderRadius: kTanRaioPeca,
+                border: Border.all(
+                  color: active ? kTanLaranja : c.linha,
+                ),
+              ),
+              child: Icon(
+                icon,
+                size: 14,
+                color: active ? kTanLaranja : c.textoVar,
+              ),
+            ),
+          ),
+        );
+      }
+
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            height: 24,
+            margin: const EdgeInsets.only(left: 4),
+            padding: const EdgeInsets.all(2),
+            decoration: BoxDecoration(
+              color: c.fundo,
+              borderRadius: kTanRaioPeca,
+              border: Border.all(color: c.linha),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ...List.generate(count, (i) {
+                  return segItem(
+                    label: '${i + 1}',
+                    tooltip: translate('#{${i + 1}} monitor'),
+                    selected: activeDisplay == i,
+                    onTap: () {
+                      if (activeDisplay == i) return;
+                      openMonitorInTheSameTab(i, ffi, pi,
+                          updateCursorPos: false);
+                    },
+                  );
+                }),
+                if (mode == kTanMultiMonitorSingleOnly &&
+                    !isWeb &&
+                    pi.isSupportMultiDisplay)
+                  segItem(
+                    label: '1+2',
+                    tooltip: 'Ver todos os monitores juntos',
+                    selected: activeDisplay == kAllDisplayValue,
+                    onTap: () {
+                      if (activeDisplay == kAllDisplayValue) return;
+                      openMonitorInTheSameTab(kAllDisplayValue, ffi, pi,
+                          updateCursorPos: false);
+                    },
+                  ),
+              ],
+            ),
+          ),
+          if (mode == kTanMultiMonitorSingleOnly)
+            smallAction(
+              icon: Icons.picture_in_picture_alt_rounded,
+              tooltip: pipVisible
+                  ? 'Ocultar atalho da outra tela'
+                  : 'Mostrar atalho da outra tela',
+              active: pipVisible && activeDisplay != kAllDisplayValue,
+              onTap: () {
+                if (Get.isRegistered<RxBool>(tag: pipTag)) {
+                  final rx = TanMonitorPipState.find(id);
+                  rx.value = !rx.value;
+                }
+              },
+            )
+          else if (!isWeb && pi.isSupportMultiDisplay) ...[
+            smallAction(
+              icon: isExtended
+                  ? Icons.close_fullscreen_rounded
+                  : Icons.open_in_new_rounded,
+              tooltip: isExtended
+                  ? 'Recolher 2ª tela (voltar para 1 janela)'
+                  : 'Abrir outro monitor na sua 2ª tela',
+              active: isExtended,
+              onTap: () async {
+                if (isExtended) {
+                  closeOtherMonitorWindows(ffi.id);
+                } else {
+                  final otherDisplay =
+                      (activeDisplay >= 0 && activeDisplay < count)
+                          ? (activeDisplay + 1) % count
+                          : 1;
+                  final otherScreen = await findOtherLocalScreenRect();
+                  openMonitorInNewTabOrWindow(
+                    otherDisplay,
+                    ffi.id,
+                    pi,
+                    screenRect: otherScreen,
+                    maximizeOnScreen: otherScreen != null,
+                  );
+                }
+              },
+            ),
+            if (isExtended)
+              smallAction(
+                icon: Icons.swap_horiz_rounded,
+                tooltip: 'Inverter monitores entre as duas telas',
+                onTap: () => swapMonitorWindows(ffi.id),
+              ),
+          ],
+          const SizedBox(width: 4),
+        ],
       );
     });
   }

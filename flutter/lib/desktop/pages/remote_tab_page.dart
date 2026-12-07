@@ -61,9 +61,14 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     final display = params['display'];
     final displays = params['displays'];
     final screenRect = parseParamScreenRect(params);
+    final maximizeOnScreen = params['maximize_on_screen'] == true;
     _isScreenRectSet = screenRect != null;
     _display = display as int?;
-    tryMoveToScreenAndSetFullscreen(screenRect);
+    if (maximizeOnScreen) {
+      tryMoveToScreenAndMaximize(screenRect);
+    } else {
+      tryMoveToScreenAndSetFullscreen(screenRect);
+    }
     if (peerId != null) {
       ConnectionTypeState.init(peerId!);
       tabController.onSelected = (id) {
@@ -384,6 +389,14 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
     ConnectionTypeState.delete(id);
     // Clean up relative mouse mode state for this peer.
     stateGlobal.relativeMouseModeState.remove(id);
+    DesktopMultiWindow.invokeMethod(
+        kMainWindowId,
+        kWindowEventPeerMonitorExtended,
+        jsonEncode({
+          'peer_id': id,
+          'extended': false,
+          'from_window_id': windowId(),
+        }));
     _update_remote_count();
   }
 
@@ -437,6 +450,7 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       final display = args['display'];
       final displays = args['displays'];
       final screenRect = parseParamScreenRect(args);
+      final maximizeOnScreen = args['maximize_on_screen'] == true;
       final prePeerCount = tabController.length;
       Future.delayed(Duration.zero, () async {
         if (stateGlobal.fullscreen.isTrue) {
@@ -444,7 +458,8 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
           stateGlobal.setFullscreen(false, procWnd: false);
         }
         await setNewConnectWindowFrame(windowId(), id!, prePeerCount,
-            WindowType.RemoteDesktop, display, screenRect);
+            WindowType.RemoteDesktop, display, screenRect,
+            maximizeOnScreen: maximizeOnScreen);
         Future.delayed(Duration(milliseconds: isWindows ? 100 : 0), () async {
           await windowOnTop(windowId());
         });
@@ -555,6 +570,33 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       }
     } else if (call.method == kWindowEventSetFullscreen) {
       stateGlobal.setFullscreen(call.arguments == 'true');
+    } else if (call.method == kWindowEventClosePeerTab) {
+      final targetId = call.arguments?.toString() ?? '';
+      if (targetId.isNotEmpty) {
+        tabController.closeBy(targetId);
+      }
+    } else if (call.method == kWindowEventSwitchPeerDisplay) {
+      final targetId = call.arguments?.toString() ?? '';
+      final widgetPage = tabController.widget(targetId);
+      if (widgetPage is RemotePage) {
+        final ffi = widgetPage.ffi;
+        final pi = ffi.ffiModel.pi;
+        if (pi.displays.length > 1) {
+          final cur = CurrentDisplayState.find(targetId).value;
+          final next = (cur >= 0 && cur < pi.displays.length)
+              ? (cur + 1) % pi.displays.length
+              : 0;
+          openMonitorInTheSameTab(next, ffi, pi, updateCursorPos: false);
+        }
+      }
+    } else if (call.method == kWindowEventPeerMonitorExtended) {
+      final args = jsonDecode(call.arguments);
+      final targetId = args['peer_id'] as String;
+      final extended = args['extended'] == true;
+      final tag = ExtendedMonitorState.tag(targetId);
+      if (Get.isRegistered<RxBool>(tag: tag)) {
+        ExtendedMonitorState.find(targetId).value = extended;
+      }
     }
     _update_remote_count();
     return returnValue;

@@ -98,18 +98,20 @@ class RustDeskMultiWindowManager {
   // This function must be called in the main window thread.
   // Because the _remoteDesktopWindows is managed in that thread.
   openMonitorSession(int windowId, String peerId, int display, int displayCount,
-      Rect? screenRect, int windowType) async {
+      Rect? screenRect, int windowType,
+      {bool maximizeOnScreen = false}) async {
     final isCamera = windowType == WindowType.ViewCamera.index;
     final windowIDs = isCamera ? _viewCameraWindows : _remoteDesktopWindows;
     if (windowIDs.length > 1) {
-      for (final windowId in windowIDs) {
+      for (final wId in windowIDs) {
         if (await DesktopMultiWindow.invokeMethod(
-            windowId,
+            wId,
             kWindowEventActiveDisplaySession,
             jsonEncode({
               'id': peerId,
               'display': display,
             }))) {
+          await notifyPeerMonitorExtended(peerId, true);
           return;
         }
       }
@@ -124,6 +126,7 @@ class RustDeskMultiWindowManager {
       'tab_window_id': windowId,
       'display': display,
       'displays': displays,
+      'maximize_on_screen': maximizeOnScreen,
     };
     if (screenRect != null) {
       params['screen_rect'] = {
@@ -142,6 +145,50 @@ class RustDeskMultiWindowManager {
       jsonEncode(params),
       screenRect: screenRect,
     );
+    if (!isCamera) {
+      await notifyPeerMonitorExtended(peerId, true);
+    }
+  }
+
+  Future<void> notifyPeerMonitorExtended(String peerId, bool extended,
+      {int? excludeWindowId}) async {
+    final payload = jsonEncode({'peer_id': peerId, 'extended': extended});
+    for (final wId in List<int>.from(_remoteDesktopWindows)) {
+      if (excludeWindowId != null && wId == excludeWindowId) continue;
+      if (_inactiveWindows.contains(wId)) continue;
+      try {
+        await DesktopMultiWindow.invokeMethod(
+            wId, kWindowEventPeerMonitorExtended, payload);
+      } catch (e) {
+        debugPrint('notifyPeerMonitorExtended($wId) failed: $e');
+      }
+    }
+  }
+
+  Future<void> closePeerMonitorWindows(
+      int keepWindowId, String peerId) async {
+    for (final wId in List<int>.from(_remoteDesktopWindows)) {
+      if (wId == keepWindowId || _inactiveWindows.contains(wId)) continue;
+      try {
+        await DesktopMultiWindow.invokeMethod(
+            wId, kWindowEventClosePeerTab, peerId);
+      } catch (e) {
+        debugPrint('closePeerMonitorWindows($wId) failed: $e');
+      }
+    }
+    await notifyPeerMonitorExtended(peerId, false);
+  }
+
+  Future<void> swapPeerDisplays(String peerId) async {
+    for (final wId in List<int>.from(_remoteDesktopWindows)) {
+      if (_inactiveWindows.contains(wId)) continue;
+      try {
+        await DesktopMultiWindow.invokeMethod(
+            wId, kWindowEventSwitchPeerDisplay, peerId);
+      } catch (e) {
+        debugPrint('swapPeerDisplays($wId) failed: $e');
+      }
+    }
   }
 
   Future<int> newSessionWindow(

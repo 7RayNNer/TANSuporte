@@ -1951,8 +1951,8 @@ Future _saveSessionWindowPosition(WindowType windowType, int windowId,
           id: peerId, k: windowFramePrefix + windowType.name);
       var lpos = LastWindowPosition.loadFromString(peerPos);
       return LastWindowPosition(
-              lpos?.width ?? pos.offsetWidth,
-              lpos?.height ?? pos.offsetHeight,
+              lpos?.width ?? pos.width,
+              lpos?.height ?? pos.height,
               lpos?.offsetWidth ?? pos.offsetWidth,
               lpos?.offsetHeight ?? pos.offsetHeight,
               isMaximized,
@@ -1973,9 +1973,12 @@ Future _saveSessionWindowPosition(WindowType windowType, int windowId,
   }
 }
 
-Future<Size> _adjustRestoreMainWindowSize(double? width, double? height) async {
-  const double minWidth = 1;
-  const double minHeight = 1;
+Future<Size> _adjustRestoreMainWindowSize(double? width, double? height,
+    {WindowType? type}) async {
+  final isRemoteSession =
+      type == WindowType.RemoteDesktop || type == WindowType.ViewCamera;
+  final double minWidth = isRemoteSession ? 900 : 1;
+  final double minHeight = isRemoteSession ? 560 : 1;
   const double maxWidth = 6480;
   const double maxHeight = 6480;
 
@@ -2137,7 +2140,8 @@ Future<bool> restoreWindowPosition(WindowType type,
     }
   }
 
-  final size = await _adjustRestoreMainWindowSize(lpos.width, lpos.height);
+  final size =
+      await _adjustRestoreMainWindowSize(lpos.width, lpos.height, type: type);
   final offsetLeftTop = await _adjustRestoreMainWindowOffset(
     lpos.offsetWidth,
     lpos.offsetHeight,
@@ -3472,16 +3476,67 @@ openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
 
 // Open new tab or window to show this monitor.
 // For now just open new window.
+String getTanMultiMonitorMode() {
+  final v = bind.getLocalFlutterOption(k: kOptionTanMultiMonitorMode);
+  if (v == kTanMultiMonitorSingleOnly || v == kTanMultiMonitorAutoExtend) {
+    return v;
+  }
+  return kTanMultiMonitorSingleExtend;
+}
+
+Future<Rect?> findOtherLocalScreenRect() async {
+  final screens = await getScreenRectList();
+  if (screens.length < 2) {
+    return null;
+  }
+  int currentIdx = 0;
+  try {
+    final wc = WindowController.fromWindowId(stateGlobal.windowId);
+    final frame = await wc.getFrame();
+    final center = frame.center;
+    for (int i = 0; i < screens.length; i++) {
+      if (screens[i].contains(center)) {
+        currentIdx = i;
+        break;
+      }
+    }
+  } catch (e) {
+    debugPrint('findOtherLocalScreenRect failed to read frame: $e');
+  }
+  final otherIdx = (currentIdx + 1) % screens.length;
+  return screens[otherIdx];
+}
+
+void closeOtherMonitorWindows(String peerId) {
+  DesktopMultiWindow.invokeMethod(
+      kMainWindowId,
+      kWindowEventClosePeerMonitorWindows,
+      jsonEncode({
+        'window_id': stateGlobal.windowId,
+        'peer_id': peerId,
+      }));
+}
+
+void swapMonitorWindows(String peerId) {
+  DesktopMultiWindow.invokeMethod(
+      kMainWindowId,
+      kWindowEventSwapPeerDisplays,
+      jsonEncode({
+        'peer_id': peerId,
+      }));
+}
+
 //
 // screenRect is used to move the new window to the specified screen and set fullscreen.
 openMonitorInNewTabOrWindow(int i, String peerId, PeerInfo pi,
-    {Rect? screenRect}) {
+    {Rect? screenRect, bool maximizeOnScreen = false}) {
   final args = {
     'window_id': stateGlobal.windowId,
     'peer_id': peerId,
     'display': i,
     'display_count': pi.displays.length,
     'window_type': (kWindowType ?? WindowType.RemoteDesktop).index,
+    'maximize_on_screen': maximizeOnScreen,
   };
   if (screenRect != null) {
     args['screen_rect'] = {
@@ -3496,7 +3551,8 @@ openMonitorInNewTabOrWindow(int i, String peerId, PeerInfo pi,
 }
 
 setNewConnectWindowFrame(int windowId, String peerId, int preSessionCount,
-    WindowType windowType, int? display, Rect? screenRect) async {
+    WindowType windowType, int? display, Rect? screenRect,
+    {bool maximizeOnScreen = false}) async {
   if (screenRect == null) {
     // Do not restore window position to new connection if there's a pre-session.
     // https://github.com/rustdesk/rustdesk/discussions/8825
@@ -3504,9 +3560,28 @@ setNewConnectWindowFrame(int windowId, String peerId, int preSessionCount,
       await restoreWindowPosition(windowType,
           windowId: windowId, display: display, peerId: peerId);
     }
+  } else if (maximizeOnScreen) {
+    await tryMoveToScreenAndMaximize(screenRect);
   } else {
     await tryMoveToScreenAndSetFullscreen(screenRect);
   }
+}
+
+tryMoveToScreenAndMaximize(Rect? screenRect) async {
+  if (screenRect == null) {
+    return;
+  }
+  final wc = WindowController.fromWindowId(stateGlobal.windowId);
+  final double minW = screenRect.width < 960.0 ? screenRect.width : 960.0;
+  final double minH = screenRect.height < 600.0 ? screenRect.height : 600.0;
+  final double w = (screenRect.width * 0.88).clamp(minW, screenRect.width);
+  final double h = (screenRect.height * 0.88).clamp(minH, screenRect.height);
+  final double l = screenRect.left + (screenRect.width - w) / 2;
+  final double t = screenRect.top + (screenRect.height - h) / 2;
+  await wc.setFrame(Rect.fromLTWH(l, t, w, h));
+  Future.delayed(const Duration(milliseconds: 250), () async {
+    await wc.maximize();
+  });
 }
 
 tryMoveToScreenAndSetFullscreen(Rect? screenRect) async {

@@ -22,6 +22,7 @@ import '../../utils/image.dart';
 import '../widgets/remote_toolbar.dart';
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
+import 'tan_comum.dart';
 import 'macos_full_screen_focus_recovery.dart';
 
 import 'package:flutter_hbb/native/custom_cursor.dart'
@@ -789,6 +790,7 @@ class _RemotePageState extends State<RemotePage>
                     : remoteToolbar(context);
               }),
               _ffi.ffiModel.pi.isSet.isFalse ? emptyOverlay() : Offstage(),
+              if (isDesktop && !isWebDesktop) _buildTanMonitorPipShortcut(context),
             ],
           ),
         ],
@@ -822,6 +824,95 @@ class _RemotePageState extends State<RemotePage>
           // The toolbar's block state won't work properly when reconnecting, but that's okay.
           return bodyWidget();
         }
+      }),
+    );
+  }
+
+  Widget _buildTanMonitorPipShortcut(BuildContext context) {
+    final pipTag = TanMonitorPipState.tag(widget.id);
+    if (!Get.isRegistered<RxBool>(tag: pipTag)) {
+      return const Offstage();
+    }
+    return Positioned(
+      right: 14,
+      bottom: 14,
+      child: Obx(() {
+        final pipVisible = TanMonitorPipState.find(widget.id).value;
+        final pi = _ffi.ffiModel.pi;
+        final count = pi.displays.length;
+        final active = CurrentDisplayState.find(widget.id).value;
+        if (!pipVisible ||
+            getTanMultiMonitorMode() != kTanMultiMonitorSingleOnly ||
+            count <= 1 ||
+            active == kAllDisplayValue) {
+          return const SizedBox.shrink();
+        }
+        final other =
+            (active >= 0 && active < count) ? (active + 1) % count : 1;
+        final c = TanCores.of(context);
+        return Material(
+          color: Colors.transparent,
+          child: Container(
+            decoration: BoxDecoration(
+              color: c.painel,
+              borderRadius: kTanRaioBloco,
+              border: Border.all(color: c.linha),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TanToque(
+                  onTap: () => openMonitorInTheSameTab(other, _ffi, pi,
+                      updateCursorPos: false),
+                  builder: (context, sobre) => Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: sobre ? c.bloco : Colors.transparent,
+                      borderRadius: const BorderRadius.horizontal(
+                          left: Radius.circular(5)),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.swap_horiz_rounded,
+                            size: 15, color: kTanLaranja),
+                        const SizedBox(width: 6),
+                        Text(
+                          'Ir para Tela ${other + 1}',
+                          style: tanTexto(context,
+                              size: 12, peso: FontWeight.w600, cor: c.texto),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                Container(width: 1, height: 18, color: c.linha),
+                Tooltip(
+                  message: 'Ocultar atalho',
+                  child: TanToque(
+                    onTap: () {
+                      if (Get.isRegistered<RxBool>(tag: pipTag)) {
+                        TanMonitorPipState.find(widget.id).value = false;
+                      }
+                    },
+                    builder: (context, sobre) => Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 7, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: sobre ? c.bloco : Colors.transparent,
+                        borderRadius: const BorderRadius.horizontal(
+                            right: Radius.circular(5)),
+                      ),
+                      child: Icon(Icons.close_rounded,
+                          size: 13, color: c.textoVar),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
       }),
     );
   }
