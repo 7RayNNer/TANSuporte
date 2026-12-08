@@ -2505,12 +2505,10 @@ class CanvasModel with ChangeNotifier {
     }
 
     _devicePixelRatio = ui.window.devicePixelRatio;
-    if (kIgnoreDpi) {
-      if (style == kRemoteViewStyleOriginal) {
-        _scale = 1.0 / _devicePixelRatio;
-      } else if (_scale != 0 && style == kRemoteViewStyleCustom) {
-        _scale /= _devicePixelRatio;
-      }
+    if (style == kRemoteViewStyleOriginal) {
+      _scale = _calcOriginalScale(displayWidth, displayHeight);
+    } else if (kIgnoreDpi && _scale != 0 && style == kRemoteViewStyleCustom) {
+      _scale /= _devicePixelRatio;
     }
     _resetCanvasOffset(displayWidth, displayHeight);
     final overflow = _x < 0 || y < 0;
@@ -2524,6 +2522,20 @@ class CanvasModel with ChangeNotifier {
       parent.target?.inputModel.refreshMousePos();
     }
     tryUpdateScrollStyle(Duration.zero, style);
+  }
+
+  double _calcOriginalScale(int displayWidth, int displayHeight) {
+    final oneToOne = kIgnoreDpi ? (1.0 / _devicePixelRatio) : 1.0;
+    if (size.width > 0 &&
+        size.height > 0 &&
+        displayWidth > 0 &&
+        displayHeight > 0) {
+      final fitW = size.width / displayWidth;
+      final fitH = size.height / displayHeight;
+      final fit = fitW < fitH ? fitW : fitH;
+      return fit < oneToOne ? fit : oneToOne;
+    }
+    return oneToOne;
   }
 
   _resetCanvasOffset(int displayWidth, int displayHeight) {
@@ -2554,7 +2566,7 @@ class CanvasModel with ChangeNotifier {
     final style = await bind.sessionGetScrollStyle(sessionId: sessionId);
 
     _scrollStyle =
-        style != null ? ScrollStyle.fromString(style) : ScrollStyle.scrollauto;
+        style != null ? ScrollStyle.fromString(style) : ScrollStyle.scrollbar;
 
     if (_scrollStyle != ScrollStyle.scrollauto) {
       // Scrollbar and Scroll Edge share controllers and retain their positions.
@@ -2837,8 +2849,8 @@ class CanvasModel with ChangeNotifier {
   reset() {
     _scale = _lastViewStyle.scale;
     _devicePixelRatio = ui.window.devicePixelRatio;
-    if (kIgnoreDpi && _lastViewStyle.style == kRemoteViewStyleOriginal) {
-      _scale = 1.0 / _devicePixelRatio;
+    if (_lastViewStyle.style == kRemoteViewStyleOriginal) {
+      _scale = _calcOriginalScale(getDisplayWidth(), getDisplayHeight());
     }
     _resetCanvasOffset(getDisplayWidth(), getDisplayHeight());
     bind.sessionSetViewStyle(sessionId: sessionId, value: _lastViewStyle.style);

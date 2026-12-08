@@ -1403,7 +1403,9 @@ class _ImagePaintState extends State<ImagePaint> {
     // Read the live DPR while the canvas's post-frame update is pending.
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
-    bool isViewOriginal() => c.viewStyle.style == kRemoteViewStyleOriginal;
+    bool isViewOriginal() =>
+        c.viewStyle.style == kRemoteViewStyleOriginal &&
+        (c.scale * dpr - 1.0).abs() < 0.01;
 
     mouseRegion({child}) => Obx(() {
           double getCursorScale() {

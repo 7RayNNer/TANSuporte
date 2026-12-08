@@ -23,6 +23,7 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
     final ajustar =
         bind.mainGetUserDefaultOption(key: kOptionViewStyle) == 'adaptive';
     final abas = mainGetLocalBoolOptionSync(kOptionOpenNewConnInTabs);
+    final ocultarInicial = getTanHideHomeOnConnect();
     final multiMonitorMode = getTanMultiMonitorMode();
     final permitirConfigRemota =
         bind.mainGetOptionSync(key: kOptionAllowRemoteConfigModification) !=
@@ -172,11 +173,23 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
             ),
             TanLinha(
               rotulo: 'Abrir as conexões em abas de uma janela só',
-              ultima: true,
               direita: TanChave(
                 valor: abas,
                 onChanged: (v) async {
                   await mainSetLocalBoolOption(kOptionOpenNewConnInTabs, v);
+                  setState(() {});
+                },
+              ),
+            ),
+            TanLinha(
+              rotulo:
+                  'Fechar a janela inicial ao conectar (volta ao fechar todas as sessões)',
+              ultima: true,
+              direita: TanChave(
+                valor: ocultarInicial,
+                onChanged: (v) async {
+                  await bind.setLocalFlutterOption(
+                      k: kOptionTanHideHomeOnConnect, v: v ? 'Y' : '');
                   setState(() {});
                 },
               ),

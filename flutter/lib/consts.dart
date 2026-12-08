@@ -93,6 +93,7 @@ const String kOptionTanMultiMonitorMode = "tan_multi_monitor_mode";
 const String kTanMultiMonitorSingleExtend = "single_extend";
 const String kTanMultiMonitorSingleOnly = "single_only";
 const String kTanMultiMonitorAutoExtend = "auto_extend";
+const String kOptionTanHideHomeOnConnect = "tan_hide_home_on_connect";
 
 const String kOptionViewStyle = "view_style";
 const String kOptionScrollStyle = "scroll_style";

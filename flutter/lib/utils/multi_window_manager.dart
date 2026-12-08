@@ -8,6 +8,8 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/main.dart';
 import 'package:flutter_hbb/models/input_model.dart';
+import 'package:flutter_hbb/models/state_model.dart';
+import 'package:window_manager/window_manager.dart';
 
 /// must keep the order
 // ignore: constant_identifier_names
@@ -59,6 +61,7 @@ class RustDeskMultiWindowManager {
 
   final Set<int> _inactiveWindows = {};
   final Set<int> _activeWindows = {};
+  bool _mainHiddenForSessions = false;
   final List<AsyncCallback> _windowActiveCallbacks = List.empty(growable: true);
   final List<int> _remoteDesktopWindows = List.empty(growable: true);
   final List<int> _fileTransferWindows = List.empty(growable: true);
@@ -563,7 +566,24 @@ class RustDeskMultiWindowManager {
     }
   }
 
+  Future<void> hideMainWindowForActiveSessions() async {
+    final hasSubWindow = _activeWindows.any((id) => id != kMainWindowId);
+    if (!hasSubWindow) return;
+    _mainHiddenForSessions = true;
+    _activeWindows.remove(kMainWindowId);
+    try {
+      await windowManager.hide();
+    } catch (e) {
+      debugPrint('hideMainWindowForActiveSessions failed: $e');
+      _mainHiddenForSessions = false;
+      _activeWindows.add(kMainWindowId);
+    }
+  }
+
   Future<void> registerActiveWindow(int windowId) async {
+    if (windowId == kMainWindowId) {
+      _mainHiddenForSessions = false;
+    }
     _activeWindows.add(windowId);
     _inactiveWindows.remove(windowId);
     await _notifyActiveWindow();
@@ -579,6 +599,20 @@ class RustDeskMultiWindowManager {
     _activeWindows.remove(windowId);
     if (windowId != kMainWindowId) {
       _inactiveWindows.add(windowId);
+      if (_mainHiddenForSessions &&
+          !_activeWindows.any((id) => id != kMainWindowId)) {
+        _mainHiddenForSessions = false;
+        _activeWindows.add(kMainWindowId);
+        try {
+          if (stateGlobal.isMinimized) {
+            await windowManager.restore();
+          }
+          await windowManager.show();
+          await windowManager.focus();
+        } catch (e) {
+          debugPrint('restore main window after sessions closed failed: $e');
+        }
+      }
     }
     await _notifyActiveWindow();
   }

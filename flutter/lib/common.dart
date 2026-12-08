@@ -2612,6 +2612,12 @@ connectMainDesktop(String id,
         isSharedPassword: isSharedPassword,
         forceRelay: forceRelay);
   }
+  if (isDesktop &&
+      !isWebDesktop &&
+      !bind.isIncomingOnly() &&
+      getTanHideHomeOnConnect()) {
+    await rustDeskWinManager.hideMainWindowForActiveSessions();
+  }
 }
 
 /// Connect to a peer with [id].
@@ -3478,6 +3484,9 @@ openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
 
 // Open new tab or window to show this monitor.
 // For now just open new window.
+bool getTanHideHomeOnConnect() =>
+    bind.getLocalFlutterOption(k: kOptionTanHideHomeOnConnect) == 'Y';
+
 final RxString tanMultiMonitorModeRx = ''.obs;
 
 String _normalizeTanMultiMonitorMode(String v) {
