@@ -13,6 +13,7 @@ import 'package:flutter_hbb/desktop/pages/connection_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_setting_page.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_tab_page.dart';
 import 'package:flutter_hbb/desktop/pages/tan_cliente_home.dart';
+import 'package:flutter_hbb/desktop/pages/tan_preview_cache.dart';
 import 'package:flutter_hbb/desktop/pages/tan_tecnico_home.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
@@ -859,6 +860,11 @@ class _DesktopHomePageState extends State<DesktopHomePage>
         final fromId = args['from_window_id'] as int?;
         await rustDeskWinManager.notifyPeerMonitorExtended(peerId, extended,
             excludeWindowId: fromId);
+      } else if (call.method == kWindowEventTanPreviewUpdated) {
+        final peerId = call.arguments?.toString() ?? '';
+        if (peerId.isNotEmpty) {
+          await tanNotifyPreviewUpdated(peerId);
+        }
       } else if (call.method == kWindowEventRemoteWindowCoords) {
         final windowId = int.tryParse(call.arguments);
         if (windowId != null) {

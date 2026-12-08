@@ -85,6 +85,9 @@ const String kWindowEventSwapPeerDisplays = "swap_peer_displays";
 const String kWindowEventClosePeerTab = "close_peer_tab";
 const String kWindowEventSwitchPeerDisplay = "switch_peer_display";
 const String kWindowEventPeerMonitorExtended = "peer_monitor_extended";
+const String kWindowEventTanMultiMonitorModeChanged =
+    "tan_multi_monitor_mode_changed";
+const String kWindowEventTanPreviewUpdated = "tan_preview_updated";
 
 const String kOptionTanMultiMonitorMode = "tan_multi_monitor_mode";
 const String kTanMultiMonitorSingleExtend = "single_extend";

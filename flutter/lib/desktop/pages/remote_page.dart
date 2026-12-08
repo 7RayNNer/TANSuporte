@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:flutter/material.dart';
@@ -23,6 +24,7 @@ import '../widgets/remote_toolbar.dart';
 import '../widgets/kb_layout_type_chooser.dart';
 import '../widgets/tabbar_widget.dart';
 import 'tan_comum.dart';
+import 'tan_preview_cache.dart';
 import 'macos_full_screen_focus_recovery.dart';
 
 import 'package:flutter_hbb/native/custom_cursor.dart'
@@ -127,6 +129,10 @@ class _RemotePageState extends State<RemotePage>
   // to identify the toolbar instance and its callback function.
   int? _instanceIdOnEnterOrLeaveImage4Toolbar;
   Function(bool)? _onEnterOrLeaveImage4Toolbar;
+  String _lastPipCaptureKey = '';
+  final GlobalKey _tanPreviewKey = GlobalKey();
+  bool _tanPreviewSaved = false;
+  Worker? _tanPreviewWorker;
 
   late FFI _ffi;
   Worker? _waylandKeyboardModeWorker;
@@ -225,6 +231,23 @@ class _RemotePageState extends State<RemotePage>
     if (_ffi.ffiModel.pi.isSet.value) {
       unawaited(_normalizeWaylandKeyboardModeIfNeeded());
     }
+    if (isDesktop && !isWebDesktop) {
+      _tanPreviewWorker = ever(_ffi.ffiModel.waitForFirstImage, (bool waiting) {
+        if (!waiting) _scheduleTanPreviewCapture();
+      });
+      if (_ffi.ffiModel.waitForFirstImage.isFalse) {
+        _scheduleTanPreviewCapture();
+      }
+    }
+  }
+
+  void _scheduleTanPreviewCapture() {
+    if (_tanPreviewSaved) return;
+    _tanPreviewSaved = true;
+    Future.delayed(const Duration(seconds: 2), () {
+      if (!mounted || _ffi.ffiModel.waitForFirstImage.isTrue) return;
+      unawaited(tanSavePreviewFromBoundary(_tanPreviewKey, widget.id));
+    });
   }
 
   Future<void> _normalizeWaylandKeyboardModeIfNeeded() async {
@@ -660,6 +683,7 @@ class _RemotePageState extends State<RemotePage>
     _pointerLockCenterDebounceTimer?.cancel();
     _pointerLockCenterDebounceTimer = null;
     _waylandKeyboardModeWorker?.dispose();
+    _tanPreviewWorker?.dispose();
     // Clear callback reference to prevent memory leaks and stale references
     _ffi.inputModel.onRelativeMouseModeDisabled = null;
     // Relative mouse mode cleanup is centralized in FFI.close(closeSession: ...).
@@ -790,9 +814,9 @@ class _RemotePageState extends State<RemotePage>
                     : remoteToolbar(context);
               }),
               _ffi.ffiModel.pi.isSet.isFalse ? emptyOverlay() : Offstage(),
-              if (isDesktop && !isWebDesktop) _buildTanMonitorPipShortcut(context),
             ],
           ),
+          if (isDesktop && !isWebDesktop) _buildTanMonitorPipShortcut(context),
         ],
       );
     }
@@ -828,6 +852,38 @@ class _RemotePageState extends State<RemotePage>
     );
   }
 
+  void _syncTanPipCapture(int curDisplay, int? pipDisplay) {
+    if (curDisplay == kAllDisplayValue || curDisplay < 0) {
+      _lastPipCaptureKey = '';
+      return;
+    }
+    if (pipDisplay != null) {
+      final key = '$curDisplay:$pipDisplay';
+      if (_lastPipCaptureKey == key) return;
+      _lastPipCaptureKey = key;
+      Future.delayed(const Duration(milliseconds: 150), () {
+        if (!mounted || _lastPipCaptureKey != key) return;
+        bind.sessionSwitchDisplay(
+          isDesktop: isDesktop,
+          sessionId: _ffi.sessionId,
+          value: Int32List.fromList([curDisplay, pipDisplay]),
+        );
+      });
+    } else if (_lastPipCaptureKey.isNotEmpty) {
+      _lastPipCaptureKey = '';
+      if (curDisplay < _ffi.ffiModel.pi.displays.length) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _lastPipCaptureKey.isNotEmpty) return;
+          bind.sessionSwitchDisplay(
+            isDesktop: isDesktop,
+            sessionId: _ffi.sessionId,
+            value: Int32List.fromList([curDisplay]),
+          );
+        });
+      }
+    }
+  }
+
   Widget _buildTanMonitorPipShortcut(BuildContext context) {
     final pipTag = TanMonitorPipState.tag(widget.id);
     if (!Get.isRegistered<RxBool>(tag: pipTag)) {
@@ -837,79 +893,207 @@ class _RemotePageState extends State<RemotePage>
       right: 14,
       bottom: 14,
       child: Obx(() {
-        final pipVisible = TanMonitorPipState.find(widget.id).value;
         final pi = _ffi.ffiModel.pi;
-        final count = pi.displays.length;
+        final isSet = pi.isSet.value;
+        final pipVisible = TanMonitorPipState.find(widget.id).value;
+        final mode = getTanMultiMonitorMode();
         final active = CurrentDisplayState.find(widget.id).value;
-        if (!pipVisible ||
-            getTanMultiMonitorMode() != kTanMultiMonitorSingleOnly ||
+        final count = pi.displays.length;
+        if (!isSet ||
+            !pipVisible ||
+            mode != kTanMultiMonitorSingleOnly ||
             count <= 1 ||
             active == kAllDisplayValue) {
           return const SizedBox.shrink();
         }
         final other =
             (active >= 0 && active < count) ? (active + 1) % count : 1;
+        final canLivePreview = pi.isSupportMultiDisplay;
+        final otherTexId =
+            canLivePreview ? _ffi.textureModel.getTextureId(other).value : -1;
         final c = TanCores.of(context);
-        return Material(
-          color: Colors.transparent,
-          child: Container(
+        final otherDisplay = other < count ? pi.displays[other] : null;
+        final dispW = (otherDisplay != null && otherDisplay.width > 0)
+            ? otherDisplay.width.toDouble()
+            : 16.0;
+        final dispH = (otherDisplay != null && otherDisplay.height > 0)
+            ? otherDisplay.height.toDouble()
+            : 9.0;
+        final aspect = (dispW / dispH).clamp(0.75, 2.2);
+        const double cardWidth = 224.0;
+        final double previewHeight = (cardWidth / aspect).clamp(96.0, 146.0);
+
+        final headerBtn = TanToque(
+          onTap: () => openMonitorInTheSameTab(other, _ffi, pi,
+              updateCursorPos: false),
+          builder: (context, sobre) => Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
             decoration: BoxDecoration(
-              color: c.painel,
-              borderRadius: kTanRaioBloco,
-              border: Border.all(color: c.linha),
+              color: sobre ? c.bloco : Colors.transparent,
+              borderRadius: canLivePreview
+                  ? const BorderRadius.only(topLeft: Radius.circular(5))
+                  : const BorderRadius.horizontal(left: Radius.circular(5)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                TanToque(
-                  onTap: () => openMonitorInTheSameTab(other, _ffi, pi,
-                      updateCursorPos: false),
-                  builder: (context, sobre) => Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                    decoration: BoxDecoration(
-                      color: sobre ? c.bloco : Colors.transparent,
-                      borderRadius: const BorderRadius.horizontal(
-                          left: Radius.circular(5)),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.swap_horiz_rounded,
-                            size: 15, color: kTanLaranja),
-                        const SizedBox(width: 6),
-                        Text(
-                          'Ir para Tela ${other + 1}',
-                          style: tanTexto(context,
-                              size: 12, peso: FontWeight.w600, cor: c.texto),
-                        ),
-                      ],
-                    ),
-                  ),
+                const Icon(Icons.desktop_windows_outlined,
+                    size: 13, color: kTanLaranja),
+                const SizedBox(width: 6),
+                Text(
+                  'Tela ${other + 1}',
+                  style: tanTexto(context,
+                      size: 11.5, peso: FontWeight.w600, cor: c.texto),
                 ),
-                Container(width: 1, height: 18, color: c.linha),
-                Tooltip(
-                  message: 'Ocultar atalho',
-                  child: TanToque(
-                    onTap: () {
-                      if (Get.isRegistered<RxBool>(tag: pipTag)) {
-                        TanMonitorPipState.find(widget.id).value = false;
-                      }
-                    },
-                    builder: (context, sobre) => Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 7, vertical: 7),
-                      decoration: BoxDecoration(
-                        color: sobre ? c.bloco : Colors.transparent,
-                        borderRadius: const BorderRadius.horizontal(
-                            right: Radius.circular(5)),
-                      ),
-                      child: Icon(Icons.close_rounded,
-                          size: 13, color: c.textoVar),
+                const SizedBox(width: 5),
+                if (canLivePreview)
+                  Flexible(
+                    child: Text(
+                      '· Alternar',
+                      overflow: TextOverflow.ellipsis,
+                      style: tanTexto(context, size: 11, cor: c.textoVar),
                     ),
+                  )
+                else
+                  Text(
+                    '· Alternar',
+                    style: tanTexto(context, size: 11, cor: c.textoVar),
                   ),
-                ),
               ],
+            ),
+          ),
+        );
+
+        return MouseRegion(
+          opaque: true,
+          child: Material(
+            color: Colors.transparent,
+            child: Container(
+              width: canLivePreview ? cardWidth : null,
+              decoration: BoxDecoration(
+                color: c.painel,
+                borderRadius: kTanRaioBloco,
+                border: Border.all(color: c.linha),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withOpacity(0.32),
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
+                ],
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: canLivePreview
+                    ? CrossAxisAlignment.stretch
+                    : CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisSize:
+                        canLivePreview ? MainAxisSize.max : MainAxisSize.min,
+                    children: [
+                      if (canLivePreview)
+                        Expanded(child: headerBtn)
+                      else
+                        headerBtn,
+                      Container(width: 1, height: 18, color: c.linha),
+                      Tooltip(
+                        message: 'Ocultar miniatura',
+                        child: TanToque(
+                          onTap: () {
+                            if (Get.isRegistered<RxBool>(tag: pipTag)) {
+                              TanMonitorPipState.find(widget.id).value = false;
+                            }
+                          },
+                          builder: (context, sobre) => Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 7, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: sobre ? c.bloco : Colors.transparent,
+                              borderRadius: canLivePreview
+                                  ? const BorderRadius.only(
+                                      topRight: Radius.circular(5))
+                                  : const BorderRadius.horizontal(
+                                      right: Radius.circular(5)),
+                            ),
+                            child: Icon(Icons.close_rounded,
+                                size: 13, color: c.textoVar),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (canLivePreview) ...[
+                    Container(height: 1, color: c.linha),
+                    TanToque(
+                      onTap: () => openMonitorInTheSameTab(other, _ffi, pi,
+                          updateCursorPos: false),
+                      builder: (context, sobre) => ClipRRect(
+                        borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(5)),
+                        child: Container(
+                          width: cardWidth,
+                          height: previewHeight,
+                          color: Colors.black,
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              if (otherTexId != -1)
+                                FittedBox(
+                                  fit: BoxFit.contain,
+                                  child: SizedBox(
+                                    width: dispW,
+                                    height: dispH,
+                                    child: Texture(
+                                      textureId: otherTexId,
+                                      filterQuality: FilterQuality.medium,
+                                    ),
+                                  ),
+                                )
+                              else
+                                Center(
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(Icons.swap_horiz_rounded,
+                                          size: 14, color: c.textoVar),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        'Carregando Tela ${other + 1}...',
+                                        style: tanTexto(context,
+                                            size: 11, cor: c.textoVar),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (sobre)
+                                Container(
+                                  color: Colors.black.withOpacity(0.32),
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                        horizontal: 9, vertical: 4),
+                                    decoration: BoxDecoration(
+                                      color: kTanLaranja,
+                                      borderRadius: kTanRaioPeca,
+                                    ),
+                                    child: Text(
+                                      'Ir para Tela ${other + 1}',
+                                      style: tanTexto(context,
+                                          size: 11,
+                                          peso: FontWeight.w600,
+                                          cor: Colors.white),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
             ),
           ),
         );
@@ -1063,17 +1247,25 @@ class _RemotePageState extends State<RemotePage>
               () => _ffi.ffiModel.pi.isSet.isFalse
                   ? Container(color: Colors.transparent)
                   : Obx(() {
-                      _ffi.textureModel.updateCurrentDisplay(peerDisplay.value);
-                      return ImagePaint(
-                        id: widget.id,
-                        zoomCursor: _zoomCursor,
-                        cursorOverImage: _cursorOverImage,
-                        keyboardEnabled: _keyboardEnabled,
-                        remoteCursorMoved: _remoteCursorMoved,
-                        listenerBuilder: (child) =>
-                            _buildRawTouchAndPointerRegion(
-                                child, enterView, leaveView),
-                        ffi: _ffi,
+                      final curDisplay = peerDisplay.value;
+                      final pipDisplay = getTanPipPreviewDisplay(
+                          widget.id, _ffi.ffiModel.pi, curDisplay);
+                      _ffi.textureModel.updateCurrentDisplay(curDisplay,
+                          extraDisplay: pipDisplay);
+                      _syncTanPipCapture(curDisplay, pipDisplay);
+                      return RepaintBoundary(
+                        key: _tanPreviewKey,
+                        child: ImagePaint(
+                          id: widget.id,
+                          zoomCursor: _zoomCursor,
+                          cursorOverImage: _cursorOverImage,
+                          keyboardEnabled: _keyboardEnabled,
+                          remoteCursorMoved: _remoteCursorMoved,
+                          listenerBuilder: (child) =>
+                              _buildRawTouchAndPointerRegion(
+                                  child, enterView, leaveView),
+                          ffi: _ffi,
+                        ),
                       );
                     }),
             );

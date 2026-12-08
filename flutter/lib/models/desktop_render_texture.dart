@@ -180,7 +180,7 @@ class TextureModel {
     return _control[display]!.textureID;
   }
 
-  updateCurrentDisplay(int curDisplay) {
+  updateCurrentDisplay(int curDisplay, {int? extraDisplay}) {
     if (isWeb) return;
     final ffi = parent.target;
     if (ffi == null) return;
@@ -216,8 +216,13 @@ class TextureModel {
       }
     } else {
       tryCreateTexture(curDisplay);
+      if (extraDisplay != null &&
+          extraDisplay >= 0 &&
+          extraDisplay < ffi.ffiModel.pi.displays.length) {
+        tryCreateTexture(extraDisplay);
+      }
       for (var i = 0; i < ffi.ffiModel.pi.displays.length; i++) {
-        if (i != curDisplay) {
+        if (i != curDisplay && i != extraDisplay) {
           tryRemoveTexture(i);
         }
       }

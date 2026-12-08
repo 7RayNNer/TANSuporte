@@ -1,5 +1,5 @@
-// TAN! Suporte: janela principal do tecnico. Barra de titulo propria, menu lateral e as telas
-// (Acesso remoto, Favoritos, Configuracoes, Sobre) trocadas na mesma janela, sem as abas do RustDesk.
+// TAN! Suporte: janela principal do tecnico. Barra de titulo propria, rail fino lateral e
+// tela operacional em 2 colunas (Acesso / Favoritos), alem de Configuracoes e Sobre.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -7,14 +7,11 @@ import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/desktop/pages/tan_configuracoes.dart';
 import 'package:flutter_hbb/desktop/pages/tan_conectar.dart';
-import 'package:flutter_hbb/desktop/pages/tan_lista.dart';
 import 'package:flutter_hbb/desktop/pages/tan_sobre.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
-import 'package:flutter_hbb/models/server_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
-import 'package:provider/provider.dart';
 
 enum TanTela { acesso, favoritos, configuracoes, sobre }
 
@@ -30,6 +27,7 @@ class TanTecnicoHome extends StatefulWidget {
 class _TanTecnicoHomeState extends State<TanTecnicoHome>
     with TanStatusPolling {
   TanTela _tela = TanTela.acesso;
+  TanAbaLista _abaLista = TanAbaLista.recentes;
   Timer? _erroTimer;
   String _systemError = '';
 
@@ -52,9 +50,32 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
     super.dispose();
   }
 
+  void _abrirTela(TanTela tela) {
+    setState(() {
+      _tela = tela;
+      if (tela == TanTela.favoritos) {
+        _abaLista = TanAbaLista.favoritos;
+      } else if (tela == TanTela.acesso && _abaLista == TanAbaLista.favoritos) {
+        _abaLista = TanAbaLista.recentes;
+      }
+    });
+  }
+
+  void _onAbaListaMudou(TanAbaLista aba) {
+    setState(() {
+      _abaLista = aba;
+      if (_tela == TanTela.acesso || _tela == TanTela.favoritos) {
+        _tela =
+            aba == TanAbaLista.favoritos ? TanTela.favoritos : TanTela.acesso;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = TanCores.of(context);
+    final mostraOperacional =
+        _tela == TanTela.acesso || _tela == TanTela.favoritos;
     return Container(
       color: c.fundo,
       child: Column(
@@ -69,7 +90,7 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
                 Obx(() => stateGlobal.updateUrl.value.isEmpty
                     ? const SizedBox.shrink()
                     : Padding(
-                        padding: const EdgeInsets.only(right: 14),
+                        padding: const EdgeInsets.only(right: 12),
                         child: TanToque(
                           dica: 'Baixar e instalar nova versão',
                           onTap: () =>
@@ -78,31 +99,16 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
                             padding: const EdgeInsets.symmetric(
                                 horizontal: 9, vertical: 4),
                             decoration: BoxDecoration(
-                              color: kTanLaranja
-                                  .withOpacity(sobre ? 0.22 : 0.14),
-                              border: Border.all(
-                                  color: kTanLaranja.withOpacity(0.45)),
+                              color: sobre ? c.blocoSobre : c.bloco,
+                              border: Border.all(color: c.linha),
                               borderRadius: kTanRaioPeca,
                             ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: const BoxDecoration(
-                                      color: kTanLaranja,
-                                      shape: BoxShape.circle),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  'Atualizar',
-                                  style: tanTexto(context,
-                                      size: 11.5,
-                                      peso: FontWeight.w600,
-                                      cor: kTanLaranja),
-                                ),
-                              ],
+                            child: Text(
+                              'Atualizar',
+                              style: tanTexto(context,
+                                  size: 11.5,
+                                  peso: FontWeight.w600,
+                                  cor: kTanLaranja),
                             ),
                           ),
                         ),
@@ -130,9 +136,16 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
                       child: Row(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          SizedBox(width: 200, child: _menu(context)),
+                          SizedBox(width: 46, child: _rail(context)),
                           const SizedBox(width: 10),
-                          Expanded(child: TanPainel(child: _conteudo())),
+                          Expanded(
+                            child: mostraOperacional
+                                ? TanConectar(
+                                    aba: _abaLista,
+                                    onAbaChanged: _onAbaListaMudou,
+                                  )
+                                : TanPainel(child: _conteudoSecundario()),
+                          ),
                         ],
                       ),
                     ),
@@ -151,8 +164,8 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: c.bad.withOpacity(0.10),
-        border: Border.all(color: c.bad.withOpacity(0.35)),
+        color: c.painel,
+        border: Border.all(color: c.bad),
         borderRadius: kTanRaioPeca,
       ),
       child: Row(
@@ -172,112 +185,47 @@ class _TanTecnicoHomeState extends State<TanTecnicoHome>
     );
   }
 
-  Widget _conteudo() {
+  Widget _conteudoSecundario() {
     return switch (_tela) {
-      TanTela.acesso => const TanConectar(),
-      TanTela.favoritos => const TanTelaFavoritos(),
       TanTela.configuracoes => const TanConfiguracoes(),
       TanTela.sobre => const TanSobre(),
+      _ => const SizedBox.shrink(),
     };
   }
 
-  Widget _menu(BuildContext context) {
-    item(TanTela tela, IconData icone, String texto) => _ItemMenu(
-        icone: icone,
-        texto: texto,
-        ativo: _tela == tela,
-        onTap: () => setState(() => _tela = tela));
+  Widget _rail(BuildContext context) {
+    Widget item(TanTela tela, IconData icone, String dica) => _ItemRail(
+          icone: icone,
+          dica: dica,
+          ativo: _tela == tela,
+          onTap: () => _abrirTela(tela),
+        );
     return TanPainel(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           item(TanTela.acesso, Icons.desktop_windows_outlined, 'Acesso remoto'),
           item(TanTela.favoritos, Icons.star_outline_rounded, 'Favoritos'),
+          const Spacer(),
           item(TanTela.configuracoes, Icons.tune_rounded, 'Configurações'),
           item(TanTela.sobre, Icons.info_outline_rounded, 'Sobre'),
-          const Spacer(),
-          ChangeNotifierProvider.value(
-            value: gFFI.serverModel,
-            child: Consumer<ServerModel>(
-              builder: (context, model, _) => _esteComputador(context, model),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _esteComputador(BuildContext context, ServerModel model) {
-    final c = TanCores.of(context);
-    final mostraSenha = model.approveMode != 'click' &&
-        model.verificationMethod != kUsePermanentPassword;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 2),
-      padding: const EdgeInsets.only(top: 12),
-      decoration:
-          BoxDecoration(border: Border(top: BorderSide(color: c.linha))),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const TanRotulo('Este computador'),
-          ValueListenableBuilder<TextEditingValue>(
-            valueListenable: model.serverId,
-            builder: (context, id, _) => Row(
-              children: [
-                Expanded(
-                  child: SelectableText(id.text.isEmpty ? '...' : id.text,
-                      maxLines: 1,
-                      style: tanTexto(context,
-                          size: 15, peso: FontWeight.w700, cor: c.titulo)),
-                ),
-                TanLink('Copiar',
-                    onTap: () =>
-                        tanCopiar(tanSemEspacos(id.text), 'ID copiado')),
-              ],
-            ),
-          ),
-          if (mostraSenha) ...[
-            const SizedBox(height: 4),
-            ValueListenableBuilder<TextEditingValue>(
-              valueListenable: model.serverPasswd,
-              builder: (context, senha, _) => Row(
-                children: [
-                  Expanded(
-                    child: SelectableText(senha.text,
-                        maxLines: 1,
-                        style: tanTexto(context,
-                            size: 13, cor: c.textoVar)),
-                  ),
-                  TanLink('Nova senha',
-                      onTap: () => bind.mainUpdateTemporaryPassword()),
-                ],
-              ),
-            ),
-          ],
-          if (!bind.mainIsInstalled()) ...[
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TanLink('Instalar neste computador',
-                  onTap: () => bind.mainGotoInstall()),
-            ),
-          ],
         ],
       ),
     );
   }
 }
 
-class _ItemMenu extends StatelessWidget {
-  const _ItemMenu(
-      {required this.icone,
-      required this.texto,
-      required this.ativo,
-      required this.onTap});
+class _ItemRail extends StatelessWidget {
+  const _ItemRail({
+    required this.icone,
+    required this.dica,
+    required this.ativo,
+    required this.onTap,
+  });
 
   final IconData icone;
-  final String texto;
+  final String dica;
   final bool ativo;
   final VoidCallback onTap;
 
@@ -285,27 +233,21 @@ class _ItemMenu extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = TanCores.of(context);
     return TanToque(
+      dica: dica,
       onTap: onTap,
       builder: (context, sobre) => Container(
-        height: 40,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
+        height: 38,
+        alignment: Alignment.center,
         decoration: BoxDecoration(
           color: ativo || sobre ? c.selecionado : null,
           border: Border(
-              left: BorderSide(
-                  color: ativo ? kTanLaranja : Colors.transparent, width: 3)),
+            left: BorderSide(
+              color: ativo ? kTanLaranja : Colors.transparent,
+              width: 3,
+            ),
+          ),
         ),
-        child: Row(
-          children: [
-            Icon(icone, size: 18, color: ativo ? kTanLaranja : c.titulo),
-            const SizedBox(width: 11),
-            Text(texto,
-                style: tanTexto(context,
-                    size: 13.5,
-                    peso: ativo ? FontWeight.w600 : FontWeight.w400,
-                    cor: ativo ? c.titulo : c.texto)),
-          ],
-        ),
+        child: Icon(icone, size: 18, color: ativo ? kTanLaranja : c.titulo),
       ),
     );
   }

@@ -31,6 +31,7 @@ import 'package:window_size/window_size.dart' as window_size;
 import '../consts.dart';
 import 'desktop/pages/tan_comum.dart';
 import 'tan_tema.dart';
+import 'common/shared_state.dart';
 import 'common/widgets/overlay.dart';
 import 'mobile/pages/file_manager_page.dart';
 import 'mobile/pages/remote_page.dart';
@@ -3452,9 +3453,10 @@ openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
     ffi.ffiModel.cancelPendingRestoreTimer();
     ffi.ffiModel.pendingMonitorRestore = null;
   }
+  final pipDisplay = getTanPipPreviewDisplay(ffi.id, pi, i);
   final displays = i == kAllDisplayValue
       ? List.generate(pi.displays.length, (index) => index)
-      : [i];
+      : (pipDisplay != null ? [i, pipDisplay] : [i]);
   // Try clear image model before switching from all displays
   // 1. The remote side has multiple displays.
   // 2. Do not use texture render.
@@ -3476,12 +3478,47 @@ openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
 
 // Open new tab or window to show this monitor.
 // For now just open new window.
-String getTanMultiMonitorMode() {
-  final v = bind.getLocalFlutterOption(k: kOptionTanMultiMonitorMode);
+final RxString tanMultiMonitorModeRx = ''.obs;
+
+String _normalizeTanMultiMonitorMode(String v) {
   if (v == kTanMultiMonitorSingleOnly || v == kTanMultiMonitorAutoExtend) {
     return v;
   }
   return kTanMultiMonitorSingleExtend;
+}
+
+void setTanMultiMonitorModeLocal(String v) {
+  tanMultiMonitorModeRx.value = _normalizeTanMultiMonitorMode(v);
+}
+
+String getTanMultiMonitorMode() {
+  final cached = tanMultiMonitorModeRx.value;
+  if (cached.isNotEmpty) {
+    return cached;
+  }
+  return _normalizeTanMultiMonitorMode(
+      bind.getLocalFlutterOption(k: kOptionTanMultiMonitorMode));
+}
+
+int? getTanPipPreviewDisplay(String id, PeerInfo pi, int activeDisplay) {
+  final mode = getTanMultiMonitorMode();
+  final pipTag = TanMonitorPipState.tag(id);
+  final pipVisible = Get.isRegistered<RxBool>(tag: pipTag)
+      ? TanMonitorPipState.find(id).value
+      : false;
+  if (!isDesktop || isWebDesktop || !pi.isSupportMultiDisplay) {
+    return null;
+  }
+  final count = pi.displays.length;
+  if (!pipVisible ||
+      mode != kTanMultiMonitorSingleOnly ||
+      count <= 1 ||
+      activeDisplay == kAllDisplayValue) {
+    return null;
+  }
+  return (activeDisplay >= 0 && activeDisplay < count)
+      ? (activeDisplay + 1) % count
+      : 1;
 }
 
 Future<Rect?> findOtherLocalScreenRect() async {

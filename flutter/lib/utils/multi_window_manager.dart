@@ -623,6 +623,18 @@ class RustDeskMultiWindowManager {
     }
     return coords;
   }
+  Future<void> broadcastTanMultiMonitorMode(String mode) async {
+    for (final wId in List<int>.from(_remoteDesktopWindows)) {
+      if (_activeWindows.contains(wId)) {
+        try {
+          await DesktopMultiWindow.invokeMethod(
+              wId, kWindowEventTanMultiMonitorModeChanged, mode);
+        } catch (e) {
+          debugPrint('broadcastTanMultiMonitorMode($wId) failed: $e');
+        }
+      }
+    }
+  }
 }
 
 final rustDeskWinManager = RustDeskMultiWindowManager.instance;

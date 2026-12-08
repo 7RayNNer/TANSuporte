@@ -597,6 +597,9 @@ class _ConnectionTabPageState extends State<ConnectionTabPage> {
       if (Get.isRegistered<RxBool>(tag: tag)) {
         ExtendedMonitorState.find(targetId).value = extended;
       }
+    } else if (call.method == kWindowEventTanMultiMonitorModeChanged) {
+      final mode = call.arguments?.toString() ?? kTanMultiMonitorSingleExtend;
+      setTanMultiMonitorModeLocal(mode);
     }
     _update_remote_count();
     return returnValue;

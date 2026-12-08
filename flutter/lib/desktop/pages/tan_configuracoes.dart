@@ -6,6 +6,7 @@ import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
+import 'package:flutter_hbb/utils/multi_window_manager.dart';
 
 class TanConfiguracoes extends StatefulWidget {
   const TanConfiguracoes({Key? key}) : super(key: key);
@@ -34,7 +35,9 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
         onTap: () async {
           await bind.setLocalFlutterOption(
               k: kOptionTanMultiMonitorMode, v: valor);
-          setState(() {});
+          setTanMultiMonitorModeLocal(valor);
+          await rustDeskWinManager.broadcastTanMultiMonitorMode(valor);
+          if (mounted) setState(() {});
         },
         builder: (context, sobre) => Container(
           margin: const EdgeInsets.only(bottom: 8),
@@ -189,7 +192,7 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
             opcaoMultiMonitor(
               kTanMultiMonitorSingleOnly,
               'Sempre em 1 janela (não ocupa seu 2º monitor)',
-              'Mantém tudo em 1 janela com 1 | 2 | 1+2 e um atalho discreto no canto para alternar de tela.',
+              'Mantém tudo em 1 janela com 1 | 2 | 1+2 e uma miniatura (PiP) ao vivo da outra tela no canto.',
             ),
             opcaoMultiMonitor(
               kTanMultiMonitorAutoExtend,
