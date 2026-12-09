@@ -687,6 +687,12 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     #[cfg(target_os = "windows")]
                                     {
                                         self.file_transfer_enabled_peer = _enabled;
+                                        if !_enabled {
+                                            crate::clipboard::try_empty_clipboard_files(
+                                                ClipboardSide::Host,
+                                                self.conn_id,
+                                            );
+                                        }
                                     }
                                 }
                                 Data::Theme(dark) => {

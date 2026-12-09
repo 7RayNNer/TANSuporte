@@ -118,6 +118,9 @@ Future<void> main(List<String> args) async {
 }
 
 Future<void> initEnv(String appType) async {
+  // Limita o cache de imagens do Flutter (padrao 100 MB por engine) para reduzir RAM ociosa.
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
+  PaintingBinding.instance.imageCache.maximumSize = 200;
   // global shared preference
   await platformFFI.init(appType);
   // global FFI, use this **ONLY** for global configuration
@@ -169,7 +172,11 @@ void runMainApp(bool startService) async {
     windowManager.setOpacity(1);
     windowManager.setTitle(getWindowName());
     // Do not use `windowManager.setResizable()` here.
-    setResizable(!bind.isIncomingOnly());
+    final isClientOnly = bind.isIncomingOnly();
+    setResizable(!isClientOnly);
+    if (!isClientOnly) {
+      await windowManager.setMinimumSize(const Size(780, 540));
+    }
   });
 }
 

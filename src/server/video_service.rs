@@ -1261,7 +1261,12 @@ fn handle_one_frame(
             *encode_fail_counter += 1;
             // Encoding errors are not frequent except on Android
             if !cfg!(target_os = "android") {
-                log::error!("encode fail: {e:?}, times: {}", *encode_fail_counter,);
+                hbb_common::throttled_log!(
+                    Duration::from_secs(30),
+                    error,
+                    "encode fail: {e:?}, times: {}",
+                    *encode_fail_counter,
+                );
             }
             let max_fail_times = if cfg!(target_os = "android") && encoder.is_hardware() {
                 9

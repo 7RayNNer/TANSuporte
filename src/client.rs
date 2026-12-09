@@ -4988,7 +4988,7 @@ pub enum Data {
     CancelJob(i32),
     RemovePortForward(i32),
     AddPortForward((i32, String, i32)),
-    #[cfg(all(target_os = "windows", not(feature = "flutter")))]
+    #[cfg(target_os = "windows")]
     ToggleClipboardFile,
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
     CancelClipboardFile,

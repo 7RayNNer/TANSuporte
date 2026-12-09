@@ -20,11 +20,8 @@ import 'package:provider/provider.dart';
 enum TanAbaLista { recentes, favoritos, online }
 
 class TanConectar extends StatefulWidget {
-  const TanConectar({
-    Key? key,
-    required this.aba,
-    required this.onAbaChanged,
-  }) : super(key: key);
+  const TanConectar({Key? key, required this.aba, required this.onAbaChanged})
+    : super(key: key);
 
   final TanAbaLista aba;
   final ValueChanged<TanAbaLista> onAbaChanged;
@@ -33,7 +30,7 @@ class TanConectar extends StatefulWidget {
   State<TanConectar> createState() => _TanConectarState();
 }
 
-class _TanConectarState extends State<TanConectar> {
+class _TanConectarState extends State<TanConectar> with WidgetsBindingObserver {
   final _idCtrl = TextEditingController();
   final _filtroCtrl = TextEditingController();
   late final FocusNode _idFoco;
@@ -52,8 +49,11 @@ class _TanConectarState extends State<TanConectar> {
   @override
   void initState() {
     super.initState();
-    _peersListenable =
-        Listenable.merge([gFFI.recentPeersModel, gFFI.favoritePeersModel]);
+    WidgetsBinding.instance.addObserver(this);
+    _peersListenable = Listenable.merge([
+      gFFI.recentPeersModel,
+      gFFI.favoritePeersModel,
+    ]);
     _idFoco = FocusNode(onKeyEvent: _handleIdKeyEvent);
     _idFoco.addListener(_onIdFocusChange);
     _carregar();
@@ -64,6 +64,7 @@ class _TanConectarState extends State<TanConectar> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _removerOverlay();
     _timerOnline?.cancel();
     _idFoco.removeListener(_onIdFocusChange);
@@ -71,6 +72,13 @@ class _TanConectarState extends State<TanConectar> {
     _idCtrl.dispose();
     _filtroCtrl.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (_acAberto) {
+      _fecharAutocomplete();
+    }
   }
 
   void _onIdFocusChange() {
@@ -261,9 +269,13 @@ class _TanConectarState extends State<TanConectar> {
     connect(context, peer.id, isFileTransfer: arquivos);
   }
 
-  void _conectarPeer(String id, {bool arquivos = false}) {
+  void _conectarPeer(
+    String id, {
+    bool arquivos = false,
+    bool forceRelay = false,
+  }) {
     _fecharAutocomplete();
-    connect(context, id, isFileTransfer: arquivos);
+    connect(context, id, isFileTransfer: arquivos, forceRelay: forceRelay);
   }
 
   Future<void> _alternarFavorito(String id) async {
@@ -340,13 +352,21 @@ class _TanConectarState extends State<TanConectar> {
 
     Widget textoDestacado(String texto, TextStyle base) {
       if (query.isEmpty) {
-        return Text(texto,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: base);
+        return Text(
+          texto,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: base,
+        );
       }
       final idx = texto.toLowerCase().indexOf(query.toLowerCase());
       if (idx < 0) {
-        return Text(texto,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: base);
+        return Text(
+          texto,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: base,
+        );
       }
       return RichText(
         maxLines: 1,
@@ -377,185 +397,215 @@ class _TanConectarState extends State<TanConectar> {
             elevation: 8,
             borderRadius: kTanRaioBloco,
             child: Container(
-            decoration: BoxDecoration(
-              color: c.painel,
-              borderRadius: kTanRaioBloco,
-              border: Border.all(color: c.linha),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (sugestoes.isNotEmpty) ...[
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    decoration: BoxDecoration(
-                      color: c.bloco,
-                      border: Border(bottom: BorderSide(color: c.linha)),
-                      borderRadius: const BorderRadius.vertical(
-                          top: Radius.circular(3)),
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Computadores sugeridos (${sugestoes.length})',
-                            style:
-                                tanTexto(context, size: 11.5, cor: c.textoVar),
-                          ),
-                        ),
-                        Text(
-                          'Enter para conectar',
-                          style: tanTexto(context, size: 11.5, cor: c.dica),
-                        ),
-                      ],
-                    ),
-                  ),
-                  ...List.generate(sugestoes.length, (i) {
-                    final p = sugestoes[i];
-                    final ativo = i == _acIndex;
-                    return TanToque(
-                      onTap: () => _selecionarSugestao(p),
-                      builder: (context, sobre) => Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 11, vertical: 8),
-                        decoration: BoxDecoration(
-                          color: (ativo || sobre) ? c.selecionado : c.painel,
-                          border: Border(
-                            left: BorderSide(
-                              color: (ativo || sobre)
-                                  ? kTanLaranja
-                                  : Colors.transparent,
-                              width: 3,
-                            ),
-                            bottom: BorderSide(color: c.linha),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 7,
-                              height: 7,
-                              decoration: BoxDecoration(
-                                color: p.online ? c.ok : c.dica,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  textoDestacado(
-                                    _nomePeer(p),
-                                    tanTexto(context,
-                                        size: 12.5,
-                                        peso: FontWeight.w600,
-                                        cor: p.online ? c.texto : c.textoVar),
-                                  ),
-                                  if (_detalhePeer(p).isNotEmpty)
-                                    textoDestacado(
-                                      _detalhePeer(p),
-                                      tanTexto(context,
-                                          size: 11.5, cor: c.dica),
-                                    ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              formatID(p.id),
-                              style: tanTexto(context,
-                                      size: 11.5, cor: c.textoVar)
-                                  .copyWith(fontFeatures: const [
-                                FontFeature.tabularFigures()
-                              ]),
-                            ),
-                            const SizedBox(width: 8),
-                            TanToque(
-                              onTap: () =>
-                                  _selecionarSugestao(p, arquivos: true),
-                              builder: (context, sobreBtn) => Container(
-                                padding: const EdgeInsets.symmetric(
-                                    horizontal: 8, vertical: 3),
-                                decoration: BoxDecoration(
-                                  color: sobreBtn ? c.blocoSobre : c.bloco,
-                                  borderRadius: kTanRaioPeca,
-                                ),
-                                child: Text(
-                                  'Arquivos',
-                                  style: tanTexto(context,
-                                      size: 11.5,
-                                      peso: FontWeight.w600,
-                                      cor: c.textoVar),
-                                ),
-                              ),
-                            ),
-                          ],
+              decoration: BoxDecoration(
+                color: c.painel,
+                borderRadius: kTanRaioBloco,
+                border: Border.all(color: c.linha),
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (sugestoes.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: c.bloco,
+                        border: Border(bottom: BorderSide(color: c.linha)),
+                        borderRadius: const BorderRadius.vertical(
+                          top: Radius.circular(3),
                         ),
                       ),
-                    );
-                  }),
-                ],
-                if (mostraDireto)
-                  TanToque(
-                    onTap: () => _conectarPeer(limpo),
-                    builder: (context, sobre) {
-                      final ativo = _acIndex == sugestoes.length;
-                      return Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 12, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: (ativo || sobre) ? c.selecionado : c.painel,
-                          border: Border(
-                            left: BorderSide(
-                              color: (ativo || sobre)
-                                  ? kTanLaranja
-                                  : Colors.transparent,
-                              width: 3,
-                            ),
-                          ),
-                        ),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Conectar ao ID ${formatID(limpo)}',
-                                style: tanTexto(context,
-                                    size: 12.5,
-                                    peso: FontWeight.w600,
-                                    cor: c.texto),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              'Computadores sugeridos (${sugestoes.length})',
+                              style: tanTexto(
+                                context,
+                                size: 11.5,
+                                cor: c.textoVar,
                               ),
                             ),
-                            Text(
-                              'Enter',
-                              style: tanTexto(context,
-                                  size: 11.5,
-                                  peso: FontWeight.w600,
-                                  cor: kTanLaranja),
+                          ),
+                          Text(
+                            'Enter para conectar',
+                            style: tanTexto(context, size: 11.5, cor: c.dica),
+                          ),
+                        ],
+                      ),
+                    ),
+                    ...List.generate(sugestoes.length, (i) {
+                      final p = sugestoes[i];
+                      final ativo = i == _acIndex;
+                      return TanToque(
+                        onTap: () => _selecionarSugestao(p),
+                        builder: (context, sobre) => Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 11,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (ativo || sobre) ? c.selecionado : c.painel,
+                            border: Border(
+                              left: BorderSide(
+                                color: (ativo || sobre)
+                                    ? kTanLaranja
+                                    : Colors.transparent,
+                                width: 3,
+                              ),
+                              bottom: BorderSide(color: c.linha),
                             ),
-                          ],
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                decoration: BoxDecoration(
+                                  color: p.online ? c.ok : c.dica,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    textoDestacado(
+                                      _nomePeer(p),
+                                      tanTexto(
+                                        context,
+                                        size: 12.5,
+                                        peso: FontWeight.w600,
+                                        cor: p.online ? c.texto : c.textoVar,
+                                      ),
+                                    ),
+                                    if (_detalhePeer(p).isNotEmpty)
+                                      textoDestacado(
+                                        _detalhePeer(p),
+                                        tanTexto(
+                                          context,
+                                          size: 11.5,
+                                          cor: c.dica,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                formatID(p.id),
+                                style:
+                                    tanTexto(
+                                      context,
+                                      size: 11.5,
+                                      cor: c.textoVar,
+                                    ).copyWith(
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                              ),
+                              const SizedBox(width: 8),
+                              TanToque(
+                                onTap: () =>
+                                    _selecionarSugestao(p, arquivos: true),
+                                builder: (context, sobreBtn) => Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: sobreBtn ? c.blocoSobre : c.bloco,
+                                    borderRadius: kTanRaioPeca,
+                                  ),
+                                  child: Text(
+                                    'Arquivos',
+                                    style: tanTexto(
+                                      context,
+                                      size: 11.5,
+                                      peso: FontWeight.w600,
+                                      cor: c.textoVar,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       );
-                    },
-                  ),
-                if (sugestoes.isEmpty && !mostraDireto)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    child: Text(
-                      'Nenhum computador salvo corresponde a "$query". Continue digitando o ID para conectar.',
-                      style: tanTexto(context, size: 12, cor: c.dica),
+                    }),
+                  ],
+                  if (mostraDireto)
+                    TanToque(
+                      onTap: () => _conectarPeer(limpo),
+                      builder: (context, sobre) {
+                        final ativo = _acIndex == sugestoes.length;
+                        return Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 10,
+                          ),
+                          decoration: BoxDecoration(
+                            color: (ativo || sobre) ? c.selecionado : c.painel,
+                            border: Border(
+                              left: BorderSide(
+                                color: (ativo || sobre)
+                                    ? kTanLaranja
+                                    : Colors.transparent,
+                                width: 3,
+                              ),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Conectar ao ID ${formatID(limpo)}',
+                                  style: tanTexto(
+                                    context,
+                                    size: 12.5,
+                                    peso: FontWeight.w600,
+                                    cor: c.texto,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                'Enter',
+                                style: tanTexto(
+                                  context,
+                                  size: 11.5,
+                                  peso: FontWeight.w600,
+                                  cor: kTanLaranja,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
-                  ),
-              ],
+                  if (sugestoes.isEmpty && !mostraDireto)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      child: Text(
+                        'Nenhum computador salvo corresponde a "$query". Continue digitando o ID para conectar.',
+                        style: tanTexto(context, size: 12, cor: c.dica),
+                      ),
+                    ),
+                ],
+              ),
             ),
           ),
         ),
       ),
-    ),
     );
   }
 
@@ -577,65 +627,74 @@ class _TanConectarState extends State<TanConectar> {
         final filtrados = baseLista.where(_combinaBuscaLista).toList();
         final selecionado = _peerSelecionado(todos);
 
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Expanded(
-              child: TanPainel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    _barraConexao(context),
-                    _barraFiltros(
-                      context,
-                      totalRecentes: recentes.length,
-                      totalFavoritos: favoritos.length,
-                      totalOnline: onlineCount,
-                    ),
-                    Expanded(
-                      child: filtrados.isEmpty
-                          ? _listaVazia(context)
-                          : ListView.builder(
-                              itemCount: filtrados.length,
-                              itemBuilder: (context, i) {
-                                final p = filtrados[i];
-                                return _LinhaComputador(
-                                  peer: p,
-                                  nome: _nomePeer(p),
-                                  detalhe: _detalhePeer(p),
-                                  selecionado: selecionado?.id == p.id,
-                                  favorito: _favoritos.contains(p.id),
-                                  onSelecionar: () {
-                                    _fecharAutocomplete();
-                                    setState(() => _selectedId = p.id);
-                                  },
-                                  onConectar: () => _conectarPeer(p.id),
-                                  onArquivos: () =>
-                                      _conectarPeer(p.id, arquivos: true),
-                                  onFavorito: () => _alternarFavorito(p.id),
-                                  onRenomear: () => _renomear(p),
-                                  onRemover: () => _remover(p),
-                                  textoRemover:
-                                      widget.aba == TanAbaLista.favoritos
+        return LayoutBuilder(
+          builder: (context, constraints) {
+            final estreita = constraints.maxWidth < 780;
+            final larguraDireita = estreita ? 236.0 : 260.0;
+            return Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: TanPainel(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _barraConexao(context),
+                        _barraFiltros(
+                          context,
+                          totalRecentes: recentes.length,
+                          totalFavoritos: favoritos.length,
+                          totalOnline: onlineCount,
+                          estreita: estreita,
+                        ),
+                        Expanded(
+                          child: filtrados.isEmpty
+                              ? _listaVazia(context)
+                              : ListView.builder(
+                                  itemCount: filtrados.length,
+                                  itemBuilder: (context, i) {
+                                    final p = filtrados[i];
+                                    return _LinhaComputador(
+                                      peer: p,
+                                      nome: _nomePeer(p),
+                                      detalhe: _detalhePeer(p),
+                                      selecionado: selecionado?.id == p.id,
+                                      favorito: _favoritos.contains(p.id),
+                                      onSelecionar: () {
+                                        _fecharAutocomplete();
+                                        setState(() => _selectedId = p.id);
+                                      },
+                                      onConectar: () => _conectarPeer(p.id),
+                                      onConectarRelay: () =>
+                                          _conectarPeer(p.id, forceRelay: true),
+                                      onArquivos: () =>
+                                          _conectarPeer(p.id, arquivos: true),
+                                      onFavorito: () => _alternarFavorito(p.id),
+                                      onRenomear: () => _renomear(p),
+                                      onRemover: () => _remover(p),
+                                      textoRemover:
+                                          widget.aba == TanAbaLista.favoritos
                                           ? 'Tirar dos favoritos'
                                           : 'Remover dos recentes',
-                                );
-                              },
-                            ),
+                                    );
+                                  },
+                                ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            SizedBox(
-              width: 260,
-              child: TanPainel(
-                padding: const EdgeInsets.all(13),
-                child: _painelDireito(context, selecionado),
-              ),
-            ),
-          ],
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: larguraDireita,
+                  child: TanPainel(
+                    padding: const EdgeInsets.all(13),
+                    child: _painelDireito(context, selecionado),
+                  ),
+                ),
+              ],
+            );
+          },
         );
       },
     );
@@ -645,8 +704,9 @@ class _TanConectarState extends State<TanConectar> {
     final c = TanCores.of(context);
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
-      decoration:
-          BoxDecoration(border: Border(bottom: BorderSide(color: c.linha))),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.linha)),
+      ),
       child: Row(
         children: [
           Expanded(
@@ -659,6 +719,7 @@ class _TanConectarState extends State<TanConectar> {
                   controller: _idCtrl,
                   focusNode: _idFoco,
                   autofocus: true,
+                  textAlignVertical: TextAlignVertical.center,
                   onChanged: (v) {
                     setState(() {
                       _acIndex = 0;
@@ -667,15 +728,23 @@ class _TanConectarState extends State<TanConectar> {
                     _atualizarOverlay();
                   },
                   onSubmitted: (_) => _conectarPorBarra(),
-                  style: tanTexto(context,
-                          size: 13, peso: FontWeight.w600, cor: c.titulo)
-                      .copyWith(
-                          fontFeatures: const [FontFeature.tabularFigures()]),
+                  style:
+                      tanTexto(
+                        context,
+                        size: 13,
+                        peso: FontWeight.w600,
+                        cor: c.titulo,
+                      ).copyWith(
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                   decoration: InputDecoration(
+                    isDense: true,
                     hintText: 'Digite o ID ou nome do cliente',
                     hintStyle: tanTexto(context, size: 13, cor: c.dica),
                     contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 9),
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                   ),
                 ),
               ),
@@ -701,8 +770,12 @@ class _TanConectarState extends State<TanConectar> {
               ),
               child: Text(
                 'Arquivos',
-                style: tanTexto(context,
-                    size: 13, peso: FontWeight.w600, cor: c.titulo),
+                style: tanTexto(
+                  context,
+                  size: 13,
+                  peso: FontWeight.w600,
+                  cor: c.titulo,
+                ),
               ),
             ),
           ),
@@ -716,6 +789,7 @@ class _TanConectarState extends State<TanConectar> {
     required int totalRecentes,
     required int totalFavoritos,
     required int totalOnline,
+    required bool estreita,
   }) {
     final c = TanCores.of(context);
     Widget abaBtn(TanAbaLista aba, String texto) {
@@ -723,49 +797,67 @@ class _TanConectarState extends State<TanConectar> {
       return TanToque(
         onTap: () => widget.onAbaChanged(aba),
         builder: (context, sobre) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
           decoration: BoxDecoration(
             color: ativa ? c.bloco : (sobre ? c.selecionado : null),
             borderRadius: kTanRaioPeca,
           ),
           child: Text(
             texto,
-            style: tanTexto(context,
-                size: 12.5,
-                peso: FontWeight.w600,
-                cor: ativa ? c.titulo : c.textoVar),
+            style: tanTexto(
+              context,
+              size: 12.5,
+              peso: FontWeight.w600,
+              cor: ativa ? c.titulo : c.textoVar,
+            ),
           ),
         ),
       );
     }
 
+    final filtroCampo = SizedBox(
+      width: estreita ? 136 : 172,
+      height: 30,
+      child: TextField(
+        controller: _filtroCtrl,
+        textAlignVertical: TextAlignVertical.center,
+        onChanged: (v) => setState(() => _buscaLista = v),
+        style: tanTexto(context, size: 12),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'Filtrar lista',
+          hintStyle: tanTexto(context, size: 12, cor: c.dica),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 7,
+          ),
+        ),
+      ),
+    );
+
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
-      decoration:
-          BoxDecoration(border: Border(bottom: BorderSide(color: c.linha))),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.linha)),
+      ),
       child: Row(
         children: [
-          abaBtn(TanAbaLista.recentes, 'Recentes ($totalRecentes)'),
-          const SizedBox(width: 4),
-          abaBtn(TanAbaLista.favoritos, 'Favoritos ($totalFavoritos)'),
-          const SizedBox(width: 4),
-          abaBtn(TanAbaLista.online, 'Online ($totalOnline)'),
-          const Spacer(),
-          SizedBox(
-            width: 170,
-            height: 30,
-            child: TextField(
-              controller: _filtroCtrl,
-              onChanged: (v) => setState(() => _buscaLista = v),
-              style: tanTexto(context, size: 12),
-              decoration: InputDecoration(
-                hintText: 'Filtrar lista',
-                hintStyle: tanTexto(context, size: 12, cor: c.dica),
-                contentPadding:
-                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          Expanded(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  abaBtn(TanAbaLista.recentes, 'Recentes ($totalRecentes)'),
+                  const SizedBox(width: 4),
+                  abaBtn(TanAbaLista.favoritos, 'Favoritos ($totalFavoritos)'),
+                  const SizedBox(width: 4),
+                  abaBtn(TanAbaLista.online, 'Online ($totalOnline)'),
+                ],
               ),
             ),
           ),
+          const SizedBox(width: 8),
+          filtroCampo,
         ],
       ),
     );
@@ -785,9 +877,11 @@ class _TanConectarState extends State<TanConectar> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Text(texto,
-            textAlign: TextAlign.center,
-            style: tanTexto(context, size: 12.5, cor: c.dica)),
+        child: Text(
+          texto,
+          textAlign: TextAlign.center,
+          style: tanTexto(context, size: 12.5, cor: c.dica),
+        ),
       ),
     );
   }
@@ -797,18 +891,20 @@ class _TanConectarState extends State<TanConectar> {
     final fav = peer != null && _favoritos.contains(peer.id);
 
     Widget metaLinha(String k, Widget v) => Container(
-          height: 29,
-          decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: c.linha)),
+      height: 29,
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: c.linha)),
+      ),
+      child: Row(
+        children: [
+          Text(k, style: tanTexto(context, size: 12, cor: c.textoVar)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(alignment: Alignment.centerRight, child: v),
           ),
-          child: Row(
-            children: [
-              Text(k, style: tanTexto(context, size: 12, cor: c.textoVar)),
-              const SizedBox(width: 8),
-              Expanded(child: Align(alignment: Alignment.centerRight, child: v)),
-            ],
-          ),
-        );
+        ],
+      ),
+    );
 
     return SingleChildScrollView(
       child: Column(
@@ -836,15 +932,20 @@ class _TanConectarState extends State<TanConectar> {
                         fallback: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.desktop_windows_outlined,
-                                size: 22, color: c.dica),
+                            Icon(
+                              Icons.desktop_windows_outlined,
+                              size: 22,
+                              color: c.dica,
+                            ),
                             const SizedBox(height: 5),
-                            Text('Sem miniatura ainda',
-                                style:
-                                    tanTexto(context, size: 11.5, cor: c.dica)),
-                            Text('Salva automaticamente ao conectar',
-                                style:
-                                    tanTexto(context, size: 11, cor: c.dica)),
+                            Text(
+                              'Sem miniatura ainda',
+                              style: tanTexto(context, size: 11.5, cor: c.dica),
+                            ),
+                            Text(
+                              'Salva automaticamente ao conectar',
+                              style: tanTexto(context, size: 11, cor: c.dica),
+                            ),
                           ],
                         ),
                       ),
@@ -854,17 +955,21 @@ class _TanConectarState extends State<TanConectar> {
                           alignment: Alignment.center,
                           child: Container(
                             padding: const EdgeInsets.symmetric(
-                                horizontal: 12, vertical: 6),
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
                             decoration: BoxDecoration(
                               color: c.botao,
                               borderRadius: kTanRaioPeca,
                             ),
                             child: Text(
                               'Conectar',
-                              style: tanTexto(context,
-                                  size: 12,
-                                  peso: FontWeight.w600,
-                                  cor: c.botaoTexto),
+                              style: tanTexto(
+                                context,
+                                size: 12,
+                                peso: FontWeight.w600,
+                                cor: c.botaoTexto,
+                              ),
                             ),
                           ),
                         ),
@@ -885,8 +990,12 @@ class _TanConectarState extends State<TanConectar> {
                         _nomePeer(peer),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: tanTexto(context,
-                            size: 14, peso: FontWeight.w600, cor: c.titulo),
+                        style: tanTexto(
+                          context,
+                          size: 14,
+                          peso: FontWeight.w600,
+                          cor: c.titulo,
+                        ),
                       ),
                       const SizedBox(height: 2),
                       Row(
@@ -902,9 +1011,11 @@ class _TanConectarState extends State<TanConectar> {
                           const SizedBox(width: 6),
                           Text(
                             peer.online ? 'Online' : 'Offline',
-                            style: tanTexto(context,
-                                size: 11.5,
-                                cor: peer.online ? c.ok : c.dica),
+                            style: tanTexto(
+                              context,
+                              size: 11.5,
+                              cor: peer.online ? c.ok : c.dica,
+                            ),
                           ),
                         ],
                       ),
@@ -921,8 +1032,9 @@ class _TanConectarState extends State<TanConectar> {
             ),
             const SizedBox(height: 10),
             Container(
-              decoration:
-                  BoxDecoration(border: Border(top: BorderSide(color: c.linha))),
+              decoration: BoxDecoration(
+                border: Border(top: BorderSide(color: c.linha)),
+              ),
               child: Column(
                 children: [
                   metaLinha(
@@ -981,11 +1093,15 @@ class _TanConectarState extends State<TanConectar> {
                         color: sobre ? c.blocoSobre : c.bloco,
                         borderRadius: kTanRaioPeca,
                       ),
-                      child: Text('Arquivos',
-                          style: tanTexto(context,
-                              size: 12.5,
-                              peso: FontWeight.w600,
-                              cor: c.titulo)),
+                      child: Text(
+                        'Arquivos',
+                        style: tanTexto(
+                          context,
+                          size: 12.5,
+                          peso: FontWeight.w600,
+                          cor: c.titulo,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1000,11 +1116,15 @@ class _TanConectarState extends State<TanConectar> {
                         color: sobre ? c.blocoSobre : c.bloco,
                         borderRadius: kTanRaioPeca,
                       ),
-                      child: Text('Renomear',
-                          style: tanTexto(context,
-                              size: 12.5,
-                              peso: FontWeight.w600,
-                              cor: c.titulo)),
+                      child: Text(
+                        'Renomear',
+                        style: tanTexto(
+                          context,
+                          size: 12.5,
+                          peso: FontWeight.w600,
+                          cor: c.titulo,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1033,12 +1153,14 @@ class _TanConectarState extends State<TanConectar> {
 
   Widget _esteComputador(BuildContext context, ServerModel model) {
     final c = TanCores.of(context);
-    final mostraSenha = model.approveMode != 'click' &&
+    final mostraSenha =
+        model.approveMode != 'click' &&
         model.verificationMethod != kUsePermanentPassword;
     return Container(
       padding: const EdgeInsets.only(top: 12),
-      decoration:
-          BoxDecoration(border: Border(top: BorderSide(color: c.linha))),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: c.linha)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1051,10 +1173,15 @@ class _TanConectarState extends State<TanConectar> {
                   child: SelectableText(
                     id.text.isEmpty ? '...' : id.text,
                     maxLines: 1,
-                    style: tanTexto(context,
-                            size: 14, peso: FontWeight.w600, cor: c.titulo)
-                        .copyWith(
-                            fontFeatures: const [FontFeature.tabularFigures()]),
+                    style:
+                        tanTexto(
+                          context,
+                          size: 14,
+                          peso: FontWeight.w600,
+                          cor: c.titulo,
+                        ).copyWith(
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                   ),
                 ),
                 TanLink(
@@ -1075,9 +1202,9 @@ class _TanConectarState extends State<TanConectar> {
                       senha.text,
                       maxLines: 1,
                       style: tanTexto(context, size: 12.5, cor: c.textoVar)
-                          .copyWith(fontFeatures: const [
-                        FontFeature.tabularFigures()
-                      ]),
+                          .copyWith(
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
                     ),
                   ),
                   TanLink(
@@ -1113,6 +1240,7 @@ class _LinhaComputador extends StatelessWidget {
     required this.favorito,
     required this.onSelecionar,
     required this.onConectar,
+    required this.onConectarRelay,
     required this.onArquivos,
     required this.onFavorito,
     required this.onRenomear,
@@ -1127,6 +1255,7 @@ class _LinhaComputador extends StatelessWidget {
   final bool favorito;
   final VoidCallback onSelecionar;
   final VoidCallback onConectar;
+  final VoidCallback onConectarRelay;
   final VoidCallback onArquivos;
   final VoidCallback onFavorito;
   final VoidCallback onRenomear;
@@ -1230,8 +1359,11 @@ class _LinhaComputador extends StatelessWidget {
               const SizedBox(width: 10),
               Text(
                 formatID(peer.id),
-                style: tanTexto(context, size: 12, cor: c.textoVar).copyWith(
-                    fontFeatures: const [FontFeature.tabularFigures()]),
+                style: tanTexto(
+                  context,
+                  size: 12,
+                  cor: c.textoVar,
+                ).copyWith(fontFeatures: const [FontFeature.tabularFigures()]),
               ),
               const SizedBox(width: 6),
               TanIcone(
@@ -1257,21 +1389,27 @@ class _LinhaComputador extends StatelessWidget {
   void _menu(BuildContext context) {
     final c = TanCores.of(context);
     final caixa = context.findRenderObject() as RenderBox;
-    final pos = caixa.localToGlobal(Offset(0, caixa.size.height));
-    PopupMenuItem<VoidCallback> item(String texto, VoidCallback acao,
-            {bool perigo = false}) =>
-        PopupMenuItem<VoidCallback>(
-          value: acao,
-          height: 36,
-          child: Text(texto,
-              style: tanTexto(context,
-                  size: 12.5, cor: perigo ? c.bad : c.texto)),
-        );
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox;
+    final pos = caixa.localToGlobal(Offset.zero, ancestor: overlay);
+    final rect = pos & caixa.size;
+    PopupMenuItem<VoidCallback> item(
+      String texto,
+      VoidCallback acao, {
+      bool perigo = false,
+    }) => PopupMenuItem<VoidCallback>(
+      value: acao,
+      height: 36,
+      child: Text(
+        texto,
+        style: tanTexto(context, size: 12.5, cor: perigo ? c.bad : c.texto),
+      ),
+    );
     showMenu<VoidCallback>(
       context: context,
-      position: RelativeRect.fromLTRB(pos.dx - 160, pos.dy, pos.dx, 0),
+      position: RelativeRect.fromRect(rect, Offset.zero & overlay.size),
       items: [
         item('Conectar', onConectar),
+        item('Conectar via relay', onConectarRelay),
         item('Transferir arquivos', onArquivos),
         item('Renomear', onRenomear),
         item(textoRemover, onRemover, perigo: true),

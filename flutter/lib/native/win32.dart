@@ -39,3 +39,16 @@ Pointer<win32.OSVERSIONINFOEX> _getOSVERSIONINFOEXPointer() {
     ..wReserved = 0;
   return pointer;
 }
+
+/// Ask Windows to trim idle pages from this process working set.
+void trimProcessWorkingSet_() {
+  try {
+    final kernel32 = DynamicLibrary.open('kernel32.dll');
+    final getCurrentProcess = kernel32.lookupFunction<IntPtr Function(),
+        int Function()>('GetCurrentProcess');
+    final setWorkingSet = kernel32.lookupFunction<
+        Int32 Function(IntPtr, IntPtr, IntPtr),
+        int Function(int, int, int)>('SetProcessWorkingSetSize');
+    setWorkingSet(getCurrentProcess(), -1, -1);
+  } catch (_) {}
+}

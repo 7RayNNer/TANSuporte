@@ -1978,17 +1978,21 @@ Future<Size> _adjustRestoreMainWindowSize(double? width, double? height,
     {WindowType? type}) async {
   final isRemoteSession =
       type == WindowType.RemoteDesktop || type == WindowType.ViewCamera;
-  final double minWidth = isRemoteSession ? 900 : 1;
-  final double minHeight = isRemoteSession ? 560 : 1;
+  final isTechMain =
+      type == WindowType.Main && isDesktop && !bind.isIncomingOnly();
+  final double minWidth = isRemoteSession ? 900 : (isTechMain ? 820 : 1);
+  final double minHeight = isRemoteSession ? 560 : (isTechMain ? 560 : 1);
   const double maxWidth = 6480;
   const double maxHeight = 6480;
 
-  final defaultWidth =
-      ((isDesktop || isWebDesktop) ? 1280 : kMobileDefaultDisplayWidth)
-          .toDouble();
-  final defaultHeight =
-      ((isDesktop || isWebDesktop) ? 720 : kMobileDefaultDisplayHeight)
-          .toDouble();
+  final defaultWidth = (isTechMain
+          ? 980
+          : ((isDesktop || isWebDesktop) ? 1280 : kMobileDefaultDisplayWidth))
+      .toDouble();
+  final defaultHeight = (isTechMain
+          ? 600
+          : ((isDesktop || isWebDesktop) ? 720 : kMobileDefaultDisplayHeight))
+      .toDouble();
   double restoreWidth = width ?? defaultWidth;
   double restoreHeight = height ?? defaultHeight;
 
@@ -2032,17 +2036,21 @@ Future<Offset?> _adjustRestoreMainWindowOffset(
     if (screens.isNotEmpty) {
       final windowRect = Rect.fromLTWH(left, top, width, height);
       bool isVisible = false;
+      double adjustedTop = top;
       for (final screen in screens) {
         final intersection = windowRect.intersect(screen.visibleFrame);
-        if (intersection.width >= 10.0 && intersection.height >= 10.0) {
+        if (intersection.width >= 120.0 && intersection.height >= 80.0) {
           isVisible = true;
+          if (adjustedTop < screen.visibleFrame.top) {
+            adjustedTop = screen.visibleFrame.top;
+          }
           break;
         }
       }
       if (!isVisible) {
         return null;
       }
-      return Offset(left, top);
+      return Offset(left, adjustedTop);
     }
   }
 
@@ -3484,6 +3492,12 @@ openMonitorInTheSameTab(int i, FFI ffi, PeerInfo pi,
 
 // Open new tab or window to show this monitor.
 // For now just open new window.
+void trimProcessWorkingSet() {
+  if (isWindows) {
+    trimProcessWorkingSet_();
+  }
+}
+
 bool getTanHideHomeOnConnect() =>
     bind.getLocalFlutterOption(k: kOptionTanHideHomeOnConnect) == 'Y';
 
@@ -4006,7 +4020,7 @@ Widget loadIcon(double size) {
           ));
 }
 
-var imcomingOnlyHomeSize = Size(360, 420); // TAN! Suporte: largura da tela do cliente
+var imcomingOnlyHomeSize = Size(384, 420); // TAN! Suporte: largura da tela do cliente
 Size getIncomingOnlyHomeSize() {
   final magicWidth = isWindows ? 11.0 : 2.0;
   final magicHeight = 10.0;

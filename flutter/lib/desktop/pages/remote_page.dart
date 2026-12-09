@@ -700,6 +700,9 @@ class _RemotePageState extends State<RemotePage>
     _rawKeyFocusNode.dispose();
     if (closeSession) {
       clearWaylandKeyboardPromptSuppressedForConnection(sessionId.toString());
+      try {
+        PaintingBinding.instance.imageCache.clear();
+      } catch (_) {}
     }
     await _ffi.close(closeSession: closeSession);
     _timer?.cancel();

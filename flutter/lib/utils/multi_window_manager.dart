@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
@@ -62,6 +63,7 @@ class RustDeskMultiWindowManager {
   final Set<int> _inactiveWindows = {};
   final Set<int> _activeWindows = {};
   bool _mainHiddenForSessions = false;
+  Timer? _idleTrimTimer;
   final List<AsyncCallback> _windowActiveCallbacks = List.empty(growable: true);
   final List<int> _remoteDesktopWindows = List.empty(growable: true);
   final List<int> _fileTransferWindows = List.empty(growable: true);
@@ -583,10 +585,59 @@ class RustDeskMultiWindowManager {
   Future<void> registerActiveWindow(int windowId) async {
     if (windowId == kMainWindowId) {
       _mainHiddenForSessions = false;
+    } else {
+      _idleTrimTimer?.cancel();
+      _idleTrimTimer = null;
     }
     _activeWindows.add(windowId);
     _inactiveWindows.remove(windowId);
     await _notifyActiveWindow();
+  }
+
+  bool _shouldRecycleExtraSubWindow(int windowId) {
+    // Mantem no maximo 1 janela RemoteDesktop em standby para reconexao instantanea.
+    // Qualquer janela extra (2a tela, Arquivos, Terminal, etc.) e destruida ao fechar.
+    if (_remoteDesktopWindows.contains(windowId)) {
+      final hasStandbyRemote = _inactiveWindows.any(
+          (id) => id != windowId && _remoteDesktopWindows.contains(id));
+      return hasStandbyRemote;
+    }
+    return true;
+  }
+
+  void _removeWindowFromTypeLists(int windowId) {
+    _remoteDesktopWindows.remove(windowId);
+    _fileTransferWindows.remove(windowId);
+    _viewCameraWindows.remove(windowId);
+    _portForwardWindows.remove(windowId);
+    _terminalWindows.remove(windowId);
+  }
+
+  void _scheduleDestroyExtraSubWindow(int windowId) {
+    _inactiveWindows.remove(windowId);
+    _removeWindowFromTypeLists(windowId);
+    Future.delayed(const Duration(milliseconds: 250), () async {
+      if (_activeWindows.contains(windowId)) return;
+      try {
+        final ctrl = WindowController.fromWindowId(windowId);
+        await ctrl.setPreventClose(false);
+        await ctrl.close();
+      } catch (e) {
+        debugPrint('destroy extra sub-window $windowId failed: $e');
+      }
+    });
+  }
+
+  void _scheduleIdleMemoryTrim() {
+    _idleTrimTimer?.cancel();
+    _idleTrimTimer = Timer(const Duration(seconds: 5), () {
+      if (_activeWindows.any((id) => id != kMainWindowId)) return;
+      try {
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+      } catch (_) {}
+      trimProcessWorkingSet();
+    });
   }
 
   /// Remove active window which has [`windowId`]
@@ -598,20 +649,26 @@ class RustDeskMultiWindowManager {
   Future<void> unregisterActiveWindow(int windowId) async {
     _activeWindows.remove(windowId);
     if (windowId != kMainWindowId) {
-      _inactiveWindows.add(windowId);
-      if (_mainHiddenForSessions &&
-          !_activeWindows.any((id) => id != kMainWindowId)) {
-        _mainHiddenForSessions = false;
-        _activeWindows.add(kMainWindowId);
-        try {
-          if (stateGlobal.isMinimized) {
-            await windowManager.restore();
+      if (_shouldRecycleExtraSubWindow(windowId)) {
+        _scheduleDestroyExtraSubWindow(windowId);
+      } else {
+        _inactiveWindows.add(windowId);
+      }
+      if (!_activeWindows.any((id) => id != kMainWindowId)) {
+        if (_mainHiddenForSessions) {
+          _mainHiddenForSessions = false;
+          _activeWindows.add(kMainWindowId);
+          try {
+            if (stateGlobal.isMinimized) {
+              await windowManager.restore();
+            }
+            await windowManager.show();
+            await windowManager.focus();
+          } catch (e) {
+            debugPrint('restore main window after sessions closed failed: $e');
           }
-          await windowManager.show();
-          await windowManager.focus();
-        } catch (e) {
-          debugPrint('restore main window after sessions closed failed: $e');
         }
+        _scheduleIdleMemoryTrim();
       }
     }
     await _notifyActiveWindow();

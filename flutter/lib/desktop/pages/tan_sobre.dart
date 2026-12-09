@@ -11,8 +11,11 @@ import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/state_model.dart';
 import 'package:get/get.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 
 const _servidorPadrao = 'suporteremoto.tansistemas.com.br';
+const _urlCodigoFonte = 'https://github.com/7RayNNer/TANSuporte';
+const _urlLicenca = 'https://github.com/7RayNNer/TANSuporte/blob/tan/LICENCE';
 const _sobreHandlerKey = 'tan_sobre';
 
 class TanSobre extends StatefulWidget {
@@ -125,7 +128,6 @@ class _TanSobreState extends State<TanSobre> {
                 )),
             TanLinha(
               rotulo: 'Atualizações',
-              ultima: true,
               direita: Obx(() => stateGlobal.updateUrl.value.isNotEmpty
                   ? TanLink('Atualizar agora',
                       onTap: () => handleUpdate(stateGlobal.updateUrl.value))
@@ -134,8 +136,23 @@ class _TanSobreState extends State<TanSobre> {
                           style: tanTexto(context, size: 12, cor: c.dica))
                       : TanLink('Procurar agora', onTap: _procurar)),
             ),
-            const SizedBox(height: 28),
-            Text('TAN! Sistemas · Suporte Remoto',
+            TanLinha(
+              rotulo: 'Licença',
+              ultima: true,
+              direita: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TanLink('GNU AGPL-3.0',
+                      onTap: () => launchUrlString(_urlLicenca)),
+                  const SizedBox(width: 14),
+                  TanLink('Código-fonte',
+                      onTap: () => launchUrlString(_urlCodigoFonte)),
+                ],
+              ),
+            ),
+            const SizedBox(height: 24),
+            Text(
+                'TAN! Sistemas · Suporte Remoto — derivado do RustDesk, distribuído sob licença GNU AGPL-3.0, sem garantia.',
                 style: tanTexto(context, size: 11.5, cor: c.dica)),
           ],
         ),

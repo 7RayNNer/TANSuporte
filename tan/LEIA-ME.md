@@ -36,19 +36,23 @@ O build roda no GitHub Actions (`.github/workflows/tan-windows.yml`), porque mon
 (Rust 1.75, LLVM 15, vcpkg, Flutter 3.24.5 com engine do RustDesk) é pesado. Leva por volta de 1 hora na primeira vez.
 
 1. Suba esta branch para um repositório no GitHub.
-2. (Opcional) Em *Settings > Secrets and variables > Actions > Variables*, crie `RENDEZVOUS_SERVER` e `RS_PUB_KEY`.
-3. Rode o workflow "TAN! Suporte - Windows" (aba Actions, *Run workflow*) ou crie uma tag `tan-v1.0.0`.
-4. Baixe o artefato `tan-suporte-windows-x64` (exe único) ou `tan-suporte-windows-x64-pasta` (pasta solta).
+2. Em *Settings > Secrets and variables > Actions > Variables*, crie:
+   - `RENDEZVOUS_SERVER` (ex.: `suporteremoto.tansistemas.com.br`)
+   - `RS_PUB_KEY` (conteúdo de `id_ed25519.pub` do `hbbs`)
+3. (Opcional para produção) Em *Secrets*, crie `WIN_CERT_PFX_B64` (certificado Code Signing `.pfx` em base64) e `WIN_CERT_PASSWORD`. Quando definidos, o workflow assina os `.exe` com `signtool` (SHA-256 + timestamp) antes de publicar.
+4. Rode o workflow "TAN! Suporte - Windows" (aba Actions, *Run workflow*) ou crie uma tag `tan-v1.0.0`.
+5. Baixe o artefato `tan-suporte-cliente-x64` / `tan-suporte-tecnico-x64` (já vem com o arquivo `.sha256`).
 
-Com tag `tan-v*`, o exe também é publicado como Release.
+Com tag `tan-v*`, o exe e o `.sha256` também são publicados como Release.
 
 ## Servidor próprio
 
 Sem `RENDEZVOUS_SERVER`, o cliente usa o servidor público do RustDesk (funciona, mas é compartilhado e às vezes lento).
-Para servidor próprio, sobe-se o `rustdesk-server` (hbbs + hbbr, código aberto) numa VPS, com as portas TCP 21115-21117
-e UDP 21116 liberadas, e coloca-se o host e o conteúdo de `id_ed25519.pub` nas variáveis acima.
+Para servidor próprio, sobe-se o `rustdesk-server` (`hbbs` + `hbbr`, código aberto) numa VPS com portas TCP 21115-21117 e UDP 21116, iniciando com `-k _` para aceitar somente clientes com a sua `RS_PUB_KEY`.
 
-## Licença
+## Licença (AGPL-3.0) e rotina de segurança
 
-O RustDesk é AGPL-3.0. Distribuir este exe a clientes obriga a oferecer o código-fonte da variante
-(um repositório público basta). Não remova o aviso "baseado no RustDesk" dos metadados.
+- O cliente derivado do RustDesk é **GNU AGPL-3.0**:
+  - Mantenha este repositório público sempre atualizado com a tag exata de cada versão distribuída.
+  - Mantenha o arquivo `LICENCE` e os avisos/links de licença e código-fonte nas telas **Sobre** (`tan_sobre.dart`) e **Cliente** (`tan_cliente_home.dart`).
+- **Atualizações de segurança do `upstream`**: acompanhe os releases/advisories do RustDesk e aplique patches de segurança periodicamente (`git fetch upstream --tags` e `cherry-pick` das correções críticas) antes de gerar nova tag `tan-v*`.

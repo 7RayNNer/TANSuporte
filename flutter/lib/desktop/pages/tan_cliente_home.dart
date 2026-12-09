@@ -15,7 +15,10 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
+import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
+
+const _tanUrlCodigoFonte = 'https://github.com/7RayNNer/TANSuporte';
 
 class TanClienteHome extends StatefulWidget {
   const TanClienteHome(
@@ -91,7 +94,7 @@ class _TanClienteHomeState extends State<TanClienteHome>
     return ChangeNotifierProvider.value(
       value: gFFI.serverModel,
       child: Container(
-        width: 360,
+        width: 384,
         color: c.fundo,
         child: SingleChildScrollView(
           child: Column(
@@ -136,8 +139,8 @@ class _TanClienteHomeState extends State<TanClienteHome>
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: c.bad.withOpacity(0.10),
-        border: Border.all(color: c.bad.withOpacity(0.35)),
+        color: c.painel,
+        border: Border.all(color: c.bad),
         borderRadius: kTanRaioPeca,
       ),
       child: Row(
@@ -241,7 +244,7 @@ class _TanClienteHomeState extends State<TanClienteHome>
               Expanded(
                   child: Align(
                       alignment: Alignment.centerLeft,
-                      child: TanEstado(tanStatus))),
+                      child: TanEstado(tanStatus, curto: true))),
               Obx(() => stateGlobal.updateUrl.value.isEmpty
                   ? const SizedBox.shrink()
                   : Padding(
@@ -253,6 +256,26 @@ class _TanClienteHomeState extends State<TanClienteHome>
               _linkAcessoFixo(),
             ],
           ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Derivado do RustDesk · GNU AGPL-3.0 (sem garantia)',
+                style: tanTexto(context, size: 10.5, cor: c.dica),
+              ),
+            ),
+            TanToque(
+              onTap: () => launchUrlString(_tanUrlCodigoFonte),
+              builder: (ctx, sobre) => Text(
+                'Código-fonte',
+                style: tanTexto(ctx, size: 10.5, cor: c.textoVar).copyWith(
+                  decoration: sobre ? TextDecoration.underline : null,
+                ),
+              ),
+            ),
+          ],
         ),
       ],
     );

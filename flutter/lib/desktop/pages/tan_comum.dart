@@ -504,6 +504,8 @@ class TanIcone extends StatelessWidget {
       this.cor,
       this.tamanho = 18,
       this.largura = 34,
+      this.altura,
+      this.semRaio = false,
       this.fechar = false})
       : super(key: key);
 
@@ -513,6 +515,8 @@ class TanIcone extends StatelessWidget {
   final Color? cor;
   final double tamanho;
   final double largura;
+  final double? altura;
+  final bool semRaio;
 
   /// Fundo vermelho com o mouse em cima (botao de fechar janela).
   final bool fechar;
@@ -520,16 +524,17 @@ class TanIcone extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = TanCores.of(context);
+    final h = altura ?? (fechar ? 40 : largura);
     return TanToque(
       onTap: onTap,
       dica: dica,
       builder: (context, sobre) => Container(
         width: largura,
-        height: fechar ? 40 : largura,
+        height: h,
         alignment: Alignment.center,
         decoration: BoxDecoration(
           color: sobre ? (fechar ? const Color(0xFFC42B1C) : c.bloco) : null,
-          borderRadius: fechar ? null : kTanRaioPeca,
+          borderRadius: (fechar || semRaio) ? null : kTanRaioPeca,
         ),
         child: Icon(icone,
             size: tamanho,
@@ -599,6 +604,8 @@ class TanBarraTitulo extends StatelessWidget {
           TanIcone(Icons.remove_rounded,
               dica: 'Minimizar',
               largura: 44,
+              altura: 40,
+              semRaio: true,
               onTap: () => windowManager.minimize()),
           if (maximizar)
             Obx(() => TanIcone(
@@ -609,6 +616,8 @@ class TanBarraTitulo extends StatelessWidget {
                       ? 'Restaurar'
                       : 'Maximizar',
                   largura: 44,
+                  altura: 40,
+                  semRaio: true,
                   tamanho: 15,
                   onTap: () async {
                     if (await windowManager.isMaximized()) {
@@ -623,6 +632,8 @@ class TanBarraTitulo extends StatelessWidget {
           TanIcone(Icons.close_rounded,
               dica: 'Fechar',
               largura: 46,
+              altura: 40,
+              semRaio: true,
               fechar: true,
               onTap: onFechar ?? () => windowManager.close()),
         ],
