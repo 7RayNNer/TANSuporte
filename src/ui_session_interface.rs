@@ -7,7 +7,7 @@ use crate::{
     ui_interface::use_texture_render,
 };
 use async_trait::async_trait;
-#[cfg(all(target_os = "windows", not(feature = "flutter")))]
+#[cfg(target_os = "windows")]
 use base::config::keys;
 #[cfg(not(feature = "flutter"))]
 use base::fs;
