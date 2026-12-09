@@ -392,7 +392,7 @@ impl<T: InvokeUiSession> Session<T> {
     pub fn toggle_option(&self, name: String) {
         let msg = self.lc.write().unwrap().toggle_option(name.clone());
         #[cfg(target_os = "windows")]
-        if name == keys::OPTION_ENABLE_FILE_COPY_PASTE {
+        if name == keys::OPTION_ENABLE_FILE_COPY_PASTE || name == "view-only" {
             self.send(Data::ToggleClipboardFile);
         }
         if let Some(msg) = msg {

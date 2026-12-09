@@ -48,29 +48,51 @@ impl ContextSend {
     }
 
     pub fn enable(enabled: bool) {
-        let mut lock = CONTEXT_SEND.lock().unwrap();
-        if enabled {
-            if lock.is_some() {
-                IS_ENABLED.store(true, Ordering::Release);
-                return;
-            }
-            match crate::create_cliprdr_context(true, false, CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS) {
-                Ok(context) => {
-                    log::info!("clipboard context for file transfer created.");
-                    *lock = Some(context);
+        #[cfg(target_os = "windows")]
+        let mut destroyed = false;
+        {
+            let mut lock = CONTEXT_SEND.lock().unwrap();
+            if enabled {
+                if lock.is_some() {
                     IS_ENABLED.store(true, Ordering::Release);
+                    return;
                 }
-                Err(err) => {
-                    log::error!(
-                        "create clipboard context for file transfer: {}",
-                        err.to_string()
-                    );
+                match crate::create_cliprdr_context(
+                    true,
+                    false,
+                    CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS,
+                ) {
+                    Ok(context) => {
+                        log::info!("clipboard context for file transfer created.");
+                        *lock = Some(context);
+                        IS_ENABLED.store(true, Ordering::Release);
+                    }
+                    Err(err) => {
+                        log::error!(
+                            "create clipboard context for file transfer: {}",
+                            err.to_string()
+                        );
+                    }
                 }
+            } else if let Some(clp) = lock.take() {
+                IS_ENABLED.store(false, Ordering::Release);
+                drop(clp);
+                #[cfg(target_os = "windows")]
+                {
+                    destroyed = true;
+                }
+                log::info!("clipboard context for file transfer destroyed.");
             }
-        } else if let Some(_clp) = lock.take() {
-            *lock = None;
-            IS_ENABLED.store(false, Ordering::Release);
-            log::info!("clipboard context for file transfer destroyed.");
+        }
+        #[cfg(target_os = "windows")]
+        if destroyed && !Self::is_enabled() {
+            let mut guard = match CLIP_FILE_WORKER.lock() {
+                Ok(g) => g,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            if !Self::is_enabled() {
+                *guard = None;
+            }
         }
     }
 

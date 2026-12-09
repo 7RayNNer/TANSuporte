@@ -532,7 +532,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
 
         #[cfg(target_os = "windows")]
         {
-            if ContextSend::is_enabled() {
+            if self.conn_id > 0 && is_authorized && ContextSend::is_enabled() {
                 log::debug!("Clipboard is enabled");
                 allow_err!(
                     self.stream
@@ -630,10 +630,11 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     let is_stopping_allowed = _clip.is_beginning_message();
                                     let is_clipboard_enabled = ContextSend::is_enabled();
                                     let file_transfer_enabled = self.file_transfer_enabled;
-                                    let stop = is_stopping_allowed && !(is_clipboard_enabled && file_transfer_enabled);
+                                    let file_transfer_enabled_peer = self.file_transfer_enabled_peer;
+                                    let stop = is_stopping_allowed && !(is_clipboard_enabled && file_transfer_enabled && file_transfer_enabled_peer);
                                     log::debug!(
-                                        "Process clipboard message from client peer, stop: {}, is_stopping_allowed: {}, is_clipboard_enabled: {}, file_transfer_enabled: {}",
-                                        stop, is_stopping_allowed, is_clipboard_enabled, file_transfer_enabled);
+                                        "Process clipboard message from client peer, stop: {}, is_stopping_allowed: {}, is_clipboard_enabled: {}, file_transfer_enabled: {}, file_transfer_enabled_peer: {}",
+                                        stop, is_stopping_allowed, is_clipboard_enabled, file_transfer_enabled, file_transfer_enabled_peer);
                                     if stop {
                                         ContextSend::set_is_stopped();
                                     } else {

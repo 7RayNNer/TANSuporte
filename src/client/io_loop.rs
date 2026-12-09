@@ -1631,7 +1631,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         self.handler.handle_peer_info(pi);
-                        #[cfg(all(target_os = "windows", not(feature = "flutter")))]
+                        #[cfg(target_os = "windows")]
                         self.check_clipboard_file_context();
                         if self.handler.is_default() {
                             // Startup notifications must see the current sessions' clipboard requirements.
@@ -2107,6 +2107,8 @@ impl<T: InvokeUiSession> Remote<T> {
                                 #[cfg(all(feature = "flutter", feature = "unix-file-copy-paste"))]
                                 crate::flutter::update_file_clipboard_required();
                                 self.handler.set_permission("file", p.enabled);
+                                #[cfg(target_os = "windows")]
+                                self.check_clipboard_file_context();
                                 #[cfg(feature = "unix-file-copy-paste")]
                                 if !p.enabled {
                                     try_empty_clipboard_files(

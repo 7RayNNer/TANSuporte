@@ -1439,11 +1439,13 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             }
                             #[cfg(target_os = "windows")]
                             Ok(Some(ipc::Data::FileTransferEnabledState(v))) => {
-                                if let Some(enabled) = v {
-                                    let mut lock = IS_FILE_TRANSFER_ENABLED.lock().unwrap();
-                                    if *lock != v {
-                                        clipboard::ContextSend::enable(enabled);
-                                        *lock = v;
+                                if is_cm {
+                                    if let Some(enabled) = v {
+                                        let mut lock = IS_FILE_TRANSFER_ENABLED.lock().unwrap();
+                                        if *lock != v {
+                                            clipboard::ContextSend::enable(enabled);
+                                            *lock = v;
+                                        }
                                     }
                                 }
                             }
@@ -1462,7 +1464,9 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                         c.send(&ipc::Data::VideoConnCount(None)).await.ok();
                         c.send(&ipc::Data::ControlPermissionsRemoteModify(None)).await.ok();
                         #[cfg(target_os = "windows")]
-                        c.send(&ipc::Data::FileTransferEnabledState(None)).await.ok();
+                        if is_cm {
+                            c.send(&ipc::Data::FileTransferEnabledState(None)).await.ok();
+                        }
                     }
                 }
             }
