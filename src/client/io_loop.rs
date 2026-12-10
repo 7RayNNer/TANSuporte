@@ -166,17 +166,17 @@ impl<T: InvokeUiSession> Remote<T> {
         let _file_clip_context_holder = {
             // `is_port_forward()` will not reach here, but we still check it for clarity.
             if self.handler.is_default() {
-                // Only create the OLE clipboard listener if this session actually requires it.
-                if self.handler.is_file_clipboard_required() {
-                    ContextSend::enable(true);
-                }
+                // It is ok to call this function multiple times.
+                ContextSend::enable(true);
                 Some(crate::SimpleCallOnReturn {
                     b: true,
                     f: Box::new(|| {
                         // No need to call `enable(false)` for sciter version, because each client of sciter version is a new process.
                         // It's better to check if the peers are windows(support file copy&paste), but it's not necessary.
                         #[cfg(feature = "flutter")]
-                        crate::flutter::sync_windows_file_clipboard_context();
+                        if !crate::flutter::sessions::has_sessions_running(ConnType::DEFAULT_CONN) {
+                            ContextSend::enable(false);
+                        };
                     }),
                 })
             } else {
@@ -754,7 +754,7 @@ impl<T: InvokeUiSession> Remote<T> {
                     .handle_login_from_ui(os_username, os_password, password, remember, peer)
                     .await;
             }
-            #[cfg(target_os = "windows")]
+            #[cfg(all(target_os = "windows", not(feature = "flutter")))]
             Data::ToggleClipboardFile => {
                 self.check_clipboard_file_context();
             }
@@ -1631,7 +1631,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             }
                         }
                         self.handler.handle_peer_info(pi);
-                        #[cfg(target_os = "windows")]
+                        #[cfg(all(target_os = "windows", not(feature = "flutter")))]
                         self.check_clipboard_file_context();
                         if self.handler.is_default() {
                             // Startup notifications must see the current sessions' clipboard requirements.
@@ -2107,8 +2107,6 @@ impl<T: InvokeUiSession> Remote<T> {
                                 #[cfg(all(feature = "flutter", feature = "unix-file-copy-paste"))]
                                 crate::flutter::update_file_clipboard_required();
                                 self.handler.set_permission("file", p.enabled);
-                                #[cfg(target_os = "windows")]
-                                self.check_clipboard_file_context();
                                 #[cfg(feature = "unix-file-copy-paste")]
                                 if !p.enabled {
                                     try_empty_clipboard_files(
@@ -2596,25 +2594,11 @@ impl<T: InvokeUiSession> Remote<T> {
         true
     }
 
-    #[cfg(target_os = "windows")]
+    #[cfg(all(target_os = "windows", not(feature = "flutter")))]
     fn check_clipboard_file_context(&self) {
-        if !self.handler.is_file_clipboard_required() {
-            ContextSend::set_is_stopped();
-            crate::clipboard::try_empty_clipboard_files(
-                ClipboardSide::Client,
-                self.client_conn_id,
-            );
-        }
-        #[cfg(feature = "flutter")]
-        {
-            tokio::task::spawn_blocking(crate::flutter::sync_windows_file_clipboard_context);
-        }
-        #[cfg(not(feature = "flutter"))]
-        {
-            let enabled = *self.handler.server_file_transfer_enabled.read().unwrap()
-                && self.handler.lc.read().unwrap().enable_file_copy_paste.v;
-            ContextSend::enable(enabled);
-        }
+        let enabled = *self.handler.server_file_transfer_enabled.read().unwrap()
+            && self.handler.lc.read().unwrap().enable_file_copy_paste.v;
+        ContextSend::enable(enabled);
     }
 
     #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]

@@ -9,7 +9,7 @@ use std::{
 
 use crate::CliprdrServiceContext;
 
-const CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS: u32 = 60;
+const CLIPBOARD_RESPONSE_WAIT_TIMEOUT_SECS: u32 = 30;
 static IS_ENABLED: AtomicBool = AtomicBool::new(false);
 
 lazy_static::lazy_static! {

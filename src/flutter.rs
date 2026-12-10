@@ -1435,15 +1435,6 @@ pub fn update_file_clipboard_required() {
     Client::set_is_file_clipboard_required(is_required);
 }
 
-#[cfg(target_os = "windows")]
-pub fn sync_windows_file_clipboard_context() {
-    let enabled = sessions::get_sessions()
-        .iter()
-        .filter(|s| s.connection_round_state.lock().unwrap().is_connected())
-        .any(|s| s.is_default() && s.is_file_clipboard_required());
-    clipboard::ContextSend::enable(enabled);
-}
-
 #[cfg(not(target_os = "ios"))]
 pub fn send_clipboard_msg(msg: Message, _is_file: bool) {
     send_clipboard_msg_impl(msg, _is_file, None);

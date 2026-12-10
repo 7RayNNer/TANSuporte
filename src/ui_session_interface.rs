@@ -7,7 +7,7 @@ use crate::{
     ui_interface::use_texture_render,
 };
 use async_trait::async_trait;
-#[cfg(target_os = "windows")]
+#[cfg(all(target_os = "windows", not(feature = "flutter")))]
 use base::config::keys;
 #[cfg(not(feature = "flutter"))]
 use base::fs;
@@ -391,8 +391,8 @@ impl<T: InvokeUiSession> Session<T> {
 
     pub fn toggle_option(&self, name: String) {
         let msg = self.lc.write().unwrap().toggle_option(name.clone());
-        #[cfg(target_os = "windows")]
-        if name == keys::OPTION_ENABLE_FILE_COPY_PASTE || name == "view-only" {
+        #[cfg(all(target_os = "windows", not(feature = "flutter")))]
+        if name == keys::OPTION_ENABLE_FILE_COPY_PASTE {
             self.send(Data::ToggleClipboardFile);
         }
         if let Some(msg) = msg {
