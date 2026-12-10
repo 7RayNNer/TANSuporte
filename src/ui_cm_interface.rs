@@ -631,7 +631,7 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     let is_clipboard_enabled = ContextSend::is_enabled();
                                     let file_transfer_enabled = self.file_transfer_enabled;
                                     let file_transfer_enabled_peer = self.file_transfer_enabled_peer;
-                                    let stop = is_stopping_allowed && !(is_clipboard_enabled && file_transfer_enabled && file_transfer_enabled_peer);
+                                    let stop = !is_stopping_allowed && !(is_clipboard_enabled && file_transfer_enabled);
                                     log::debug!(
                                         "Process clipboard message from client peer, stop: {}, is_stopping_allowed: {}, is_clipboard_enabled: {}, file_transfer_enabled: {}, file_transfer_enabled_peer: {}",
                                         stop, is_stopping_allowed, is_clipboard_enabled, file_transfer_enabled, file_transfer_enabled_peer);
@@ -642,7 +642,11 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                             log::debug!("Clipboard message from client peer, but not authorized");
                                             continue;
                                         }
-                                        ContextSend::enqueue_server_clip_file(self.conn_id, _clip);
+                                        let conn_id = self.conn_id;
+                                        let _ = ContextSend::proc(|c| {
+                                            c.server_clip_file(conn_id, _clip)
+                                                .map_err(|e| e.into())
+                                        });
                                     }
                                 }
                                 #[cfg(target_os = "windows")]
@@ -663,7 +667,11 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         stream_id,
                                         requested_data: raw.to_vec(),
                                     };
-                                    ContextSend::enqueue_server_clip_file(self.conn_id, clip);
+                                    let conn_id = self.conn_id;
+                                    let _ = ContextSend::proc(|c| {
+                                        c.server_clip_file(conn_id, clip)
+                                            .map_err(|e| e.into())
+                                    });
                                 }
                                 #[cfg(target_os = "windows")]
                                 Data::ClipboardFormatDataResponse { msg_flags, .. } => {
@@ -682,7 +690,11 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                         msg_flags,
                                         format_data: raw.to_vec(),
                                     };
-                                    ContextSend::enqueue_server_clip_file(self.conn_id, clip);
+                                    let conn_id = self.conn_id;
+                                    let _ = ContextSend::proc(|c| {
+                                        c.server_clip_file(conn_id, clip)
+                                            .map_err(|e| e.into())
+                                    });
                                 }
                                 Data::ClipboardFileEnabled(_enabled) => {
                                     #[cfg(target_os = "windows")]

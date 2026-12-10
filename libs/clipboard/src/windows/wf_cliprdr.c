@@ -446,7 +446,6 @@ struct wf_clipboard
 	HANDLE thread;
 	HANDLE init_event;
 	BOOL init_ok;
-	LONG wait_depth;
 	HANDLE formatDataRespEvent;
 	BOOL formatDataRespReceived;
 
@@ -1981,105 +1980,74 @@ UINT try_reset_event(HANDLE event)
 UINT wait_response_event(UINT32 connID, wfClipboard *clipboard, HANDLE event, BOOL* recvedFlag, void **data)
 {
 	UINT rc = ERROR_SUCCESS;
-	DWORD waitOnceTimeoutMillis = 50;
-	DWORD timeoutMillis = 1000 * (DWORD)clipboard->context->ResponseWaitTimeoutSecs;
-	DWORD startTick = GetTickCount();
-	BOOL timedOut = FALSE;
-	MSG msg;
-
 	clipboard->context->IsStopped = FALSE;
-	InterlockedIncrement(&clipboard->wait_depth);
-
-	for (;;)
+	DWORD waitOnceTimeoutMillis = 50;
+	int waitCount = 1000 * clipboard->context->ResponseWaitTimeoutSecs / waitOnceTimeoutMillis;
+	int i = 0;
+	for (; i < waitCount; i++)
 	{
-		DWORD elapsed;
-		DWORD remaining;
-		DWORD slice;
-		DWORD waitRes;
+		DWORD waitRes = WaitForSingleObject(event, waitOnceTimeoutMillis);
+		if (waitRes == WAIT_TIMEOUT && clipboard->context->IsStopped == FALSE)
+		{
+			if ((*recvedFlag) == TRUE) {
+				// The data has been received, but the event is still not signaled.
+				// We just skip the rest of the waiting and reset the flag.
+				*recvedFlag = FALSE;
+				// Explicitly set the waitRes to WAIT_OBJECT_0, because we have received the data.
+				waitRes = WAIT_OBJECT_0;
+			} else {
+				// The data has not been received yet, we should continue to wait.
+				continue;
+			}
+		}
+
+		if (!ResetEvent(event))
+		{
+			// NOTE: critical error here, crash may be better
+		}
 
 		if (clipboard->context->IsStopped == TRUE)
 		{
-			ResetEvent(event);
 			wf_do_empty_cliprdr(clipboard, 0);
-			InterlockedDecrement(&clipboard->wait_depth);
+			rc = ERROR_INTERNAL_ERROR;
+		}
+
+		if (waitRes != WAIT_OBJECT_0)
+		{
 			return ERROR_INTERNAL_ERROR;
 		}
 
-		if ((*recvedFlag) == TRUE)
+		if ((*data) == NULL)
 		{
-			*recvedFlag = FALSE;
-			ResetEvent(event);
-			InterlockedDecrement(&clipboard->wait_depth);
-			return ((*data) == NULL) ? ERROR_INTERNAL_ERROR : ERROR_SUCCESS;
+			rc = ERROR_INTERNAL_ERROR;
 		}
 
-		elapsed = (DWORD)(GetTickCount() - startTick);
-		if (elapsed >= timeoutMillis)
-		{
-			timedOut = TRUE;
-			break;
-		}
-
-		remaining = timeoutMillis - elapsed;
-		slice = remaining < waitOnceTimeoutMillis ? remaining : waitOnceTimeoutMillis;
-		waitRes = MsgWaitForMultipleObjects(1, &event, FALSE, slice, QS_ALLINPUT);
-
-		if (waitRes == WAIT_OBJECT_0)
-		{
-			*recvedFlag = FALSE;
-			ResetEvent(event);
-			if (clipboard->context->IsStopped == TRUE)
-			{
-				wf_do_empty_cliprdr(clipboard, 0);
-				rc = ERROR_INTERNAL_ERROR;
-			}
-			else if ((*data) == NULL)
-			{
-				rc = ERROR_INTERNAL_ERROR;
-			}
-			InterlockedDecrement(&clipboard->wait_depth);
-			return rc;
-		}
-		else if (waitRes == WAIT_OBJECT_0 + 1)
-		{
-			while (PeekMessage(&msg, NULL, 0, 0, PM_REMOVE))
-			{
-				if (msg.message == WM_QUIT)
-				{
-					PostQuitMessage((int)msg.wParam);
-					ResetEvent(event);
-					InterlockedDecrement(&clipboard->wait_depth);
-					return ERROR_INTERNAL_ERROR;
-				}
-				TranslateMessage(&msg);
-				DispatchMessage(&msg);
-				if ((*recvedFlag) == TRUE || clipboard->context->IsStopped == TRUE)
-					break;
-			}
-		}
-		else if (waitRes != WAIT_TIMEOUT)
-		{
-			ResetEvent(event);
-			InterlockedDecrement(&clipboard->wait_depth);
-			return ERROR_INTERNAL_ERROR;
-		}
+		return rc;
 	}
 
-	if (timedOut)
+	if (i == waitCount)
 	{
-		NOTIFICATION_MESSAGE nmsg;
-		nmsg.type = 2;
-		nmsg.msg = "clipboard_wait_response_timeout_tip";
-		nmsg.details = NULL;
-		clipboard->context->NotifyClipboardMsg(connID, &nmsg);
+		NOTIFICATION_MESSAGE msg;
+		msg.type = 2;
+		msg.msg = "clipboard_wait_response_timeout_tip";
+		msg.details = NULL;
+		clipboard->context->NotifyClipboardMsg(connID, &msg);
+		rc = ERROR_INTERNAL_ERROR;
 
 		if (!ResetEvent(event))
 		{
 			// NOTE: critical error here, crash may be better
 		}
 	}
+	else if ((*data) != NULL)
+	{
+		if (!ResetEvent(event))
+		{
+			// NOTE: critical error here, crash may be better
+		}
+		return ERROR_SUCCESS;
+	}
 
-	InterlockedDecrement(&clipboard->wait_depth);
 	return ERROR_INTERNAL_ERROR;
 }
 
@@ -2220,7 +2188,7 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 			break;
 		// if (clipboard->sync)
 		{
-			if (!is_set_by_instance(clipboard) && clipboard->wait_depth == 0)
+			if (!is_set_by_instance(clipboard))
 			{
 				if (clipboard->hmem)
 				{
@@ -2254,12 +2222,6 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 		DEBUG_CLIPRDR("info: WM_RENDERFORMAT");
 		if (!clipboard || !clipboard->context || clipboard->context->IsStopped)
 			break;
-
-		if (clipboard->wait_depth > 0)
-		{
-			DEBUG_CLIPRDR("info: WM_RENDERFORMAT skipped while waiting.");
-			break;
-		}
 
 		// https://docs.microsoft.com/en-us/windows/win32/dataxchg/wm-renderformat?redirectedfrom=MSDN
 		// to-do: ensure usage of 0
@@ -2370,10 +2332,9 @@ static LRESULT CALLBACK cliprdr_proc(HWND hWnd, UINT Msg, WPARAM wParam, LPARAM 
 			FORMAT_IDS *format_ids = (FORMAT_IDS *)lParam;
 			if (!format_ids)
 				break;
-			if (!clipboard || !clipboard->context || clipboard->context->IsStopped ||
-				clipboard->wait_depth > 0)
+			if (!clipboard || !clipboard->context || clipboard->context->IsStopped)
 			{
-				DEBUG_CLIPRDR("info: DELAYED_RENDERING skipped while stopped or waiting.");
+				DEBUG_CLIPRDR("info: DELAYED_RENDERING skipped while stopped.");
 				free(format_ids->formats);
 				free(format_ids);
 				break;
@@ -4527,14 +4488,4 @@ static BOOL wf_empty_cliprdr_on_sta(wfClipboard *clipboard_ctx, UINT32 connID)
 		return FALSE;
 	}
 	return wf_empty_clipboard_on_sta(clipboard_ctx, (IDataObject *)instance);
-}
-
-BOOL wf_cliprdr_ole_init(void)
-{
-	return SUCCEEDED(OleInitialize(NULL)) ? TRUE : FALSE;
-}
-
-void wf_cliprdr_ole_uninit(void)
-{
-	OleUninitialize();
 }
