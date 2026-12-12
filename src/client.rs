@@ -2904,6 +2904,9 @@ pub struct LoginConfigHandler {
     pub enable_trusted_devices: bool,
     pub record_state: bool,
     pub record_permission: bool,
+    video_paused: bool,
+    // Set when the video resumes: the displays that already got a key frame since then.
+    video_resume: Option<(std::time::Instant, std::collections::HashSet<usize>)>,
 }
 
 impl Deref for LoginConfigHandler {
@@ -3530,6 +3533,45 @@ impl LoginConfigHandler {
         } else {
             false
         }
+    }
+
+    /// Returns true when the video has just been resumed and needs a refresh.
+    pub fn set_video_paused(&mut self, paused: bool) -> bool {
+        // A recording must keep every frame.
+        let paused = paused && !self.record_state;
+        if self.video_paused == paused {
+            return false;
+        }
+        self.video_paused = paused;
+        self.video_resume = if paused {
+            None
+        } else {
+            Some((std::time::Instant::now(), Default::default()))
+        };
+        !paused
+    }
+
+    /// While paused nothing is decoded. After resuming, delta frames of a display are dropped
+    /// until its key frame arrives, because their reference frames were dropped too.
+    pub fn should_drop_video_frame(&mut self, display: usize, key: bool) -> bool {
+        if self.video_paused {
+            return true;
+        }
+        let Some((since, keyed)) = self.video_resume.as_mut() else {
+            return false;
+        };
+        if key {
+            keyed.insert(display);
+            return false;
+        }
+        if keyed.contains(&display) {
+            return false;
+        }
+        if since.elapsed() >= std::time::Duration::from_secs(3) {
+            self.video_resume = None;
+            return false;
+        }
+        true
     }
 
     /// Create a [`Message`] for refreshing video.

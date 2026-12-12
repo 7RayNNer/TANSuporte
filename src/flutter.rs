@@ -221,6 +221,7 @@ struct SessionHandler {
     // We need this variable to check if the display is in use before pushing rgba to flutter.
     displays: Vec<usize>,
     renderer: VideoRenderer,
+    video_paused: bool,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -1723,6 +1724,21 @@ pub fn session_next_rgba(session_id: SessionID, display: usize) {
     if let Some(s) = sessions::get_session_by_session_id(&session_id) {
         return s.ui_handler.next_rgba(display);
     }
+}
+
+// Windows of one peer share the session, so its video pauses only when all of them asked.
+pub fn session_set_video_paused(session_id: SessionID, paused: bool) {
+    let Some(session) = sessions::get_session_by_session_id(&session_id) else {
+        return;
+    };
+    let all_paused = {
+        let mut handlers = session.ui_handler.session_handlers.write().unwrap();
+        if let Some(h) = handlers.get_mut(&session_id) {
+            h.video_paused = paused;
+        }
+        !handlers.is_empty() && handlers.values().all(|h| h.video_paused)
+    };
+    session.set_video_paused(all_paused);
 }
 
 #[inline]

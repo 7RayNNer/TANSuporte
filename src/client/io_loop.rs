@@ -1574,6 +1574,17 @@ impl<T: InvokeUiSession> Remote<T> {
                     self.video_format = CodecFormat::from(&vf);
 
                     let display = vf.display as usize;
+                    // The first frame of a display always goes through: the UI waits for it.
+                    if self.video_threads.contains_key(&display)
+                        && self
+                            .handler
+                            .lc
+                            .write()
+                            .unwrap()
+                            .should_drop_video_frame(display, Self::contains_key_frame(&vf))
+                    {
+                        return true;
+                    }
                     if !self.video_threads.contains_key(&display) {
                         self.new_video_thread(display);
                     }

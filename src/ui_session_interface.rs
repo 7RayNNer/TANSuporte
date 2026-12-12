@@ -466,6 +466,12 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg_out));
     }
 
+    pub fn set_video_paused(&self, paused: bool) {
+        if self.lc.write().unwrap().set_video_paused(paused) {
+            self.send(Data::Message(LoginConfigHandler::refresh()));
+        }
+    }
+
     #[cfg(not(feature = "flutter"))]
     pub fn refresh_video(&self, _display: i32) {
         self.send(Data::Message(LoginConfigHandler::refresh()));

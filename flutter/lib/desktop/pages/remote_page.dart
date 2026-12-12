@@ -580,6 +580,7 @@ class _RemotePageState extends State<RemotePage>
       _isWindowBlur = false;
     }
     WakelockManager.enable(_uniqueKey);
+    bind.sessionSetVideoPaused(sessionId: _ffi.sessionId, paused: false);
     // Update pointer lock center when window is restored
     _updatePointerLockCenterIfNeeded();
   }
@@ -589,6 +590,7 @@ class _RemotePageState extends State<RemotePage>
   void onWindowMaximize() {
     super.onWindowMaximize();
     WakelockManager.enable(_uniqueKey);
+    bind.sessionSetVideoPaused(sessionId: _ffi.sessionId, paused: false);
     // Update pointer lock center when window is maximized
     _updatePointerLockCenterIfNeeded();
   }
@@ -629,6 +631,7 @@ class _RemotePageState extends State<RemotePage>
   void onWindowMinimize() {
     super.onWindowMinimize();
     WakelockManager.disable(_uniqueKey);
+    bind.sessionSetVideoPaused(sessionId: _ffi.sessionId, paused: true);
     if (isMacOS) {
       _macOSFullScreenFocusRecovery.cancel();
       _isWindowBlur = true;

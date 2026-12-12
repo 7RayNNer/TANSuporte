@@ -768,6 +768,11 @@ class RustdeskImpl {
         ]));
   }
 
+  Future<void> sessionSetVideoPaused(
+      {required UuidValue sessionId, required bool paused, dynamic hint}) {
+    return Future.value();
+  }
+
   Future<void> sessionSetSize(
       {required UuidValue sessionId,
       required int display,

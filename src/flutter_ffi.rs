@@ -966,6 +966,10 @@ pub fn session_change_resolution(session_id: SessionID, display: i32, width: i32
     }
 }
 
+pub fn session_set_video_paused(session_id: SessionID, paused: bool) {
+    super::flutter::session_set_video_paused(session_id, paused)
+}
+
 pub fn session_set_size(session_id: SessionID, display: usize, width: usize, height: usize) {
     super::flutter::session_set_size(session_id, display, width, height)
 }
