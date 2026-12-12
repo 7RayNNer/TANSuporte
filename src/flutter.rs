@@ -472,13 +472,19 @@ impl VideoRenderer {
         }
 
         if info.size.0 != rgba.w || info.size.1 != rgba.h {
-            log::error!(
-                "width/height mismatch: ({},{}) != ({},{})",
-                info.size.0,
-                info.size.1,
-                rgba.w,
-                rgba.h
-            );
+            // (0, 0) is a display whose size was never set (peer info still pending, or the
+            // PiP display) and is allowed below, on every frame.
+            if info.size != (0, 0) {
+                hbb_common::throttled_log!(
+                    std::time::Duration::from_secs(10),
+                    error,
+                    "width/height mismatch: ({},{}) != ({},{})",
+                    info.size.0,
+                    info.size.1,
+                    rgba.w,
+                    rgba.h
+                );
+            }
             // Peer info's handling is async and may be late than video frame's handling
             // Allow peer info not set, but not allow wrong width/height for correct local cursor position
             if info.size != (0, 0) {
