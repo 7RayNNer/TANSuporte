@@ -4466,6 +4466,9 @@ class FFI {
     if (isWeb) {
       platformFFI.clearVideoFrameCallback();
     }
+    if (isDesktop) {
+      serverModel.stopStatusTimer();
+    }
     chatModel.close();
     // Close all terminal models
     for (final model in _terminalModels.values) {

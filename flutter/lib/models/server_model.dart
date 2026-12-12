@@ -49,6 +49,14 @@ class ServerModel with ChangeNotifier {
   final List<Client> _clients = [];
 
   Timer? cmHiddenTimer;
+  Timer? _statusTimer;
+
+  // Each remote window keeps its engine and creates one FFI per session, so a session that
+  // is over must not leave its timer behind.
+  void stopStatusTimer() {
+    _statusTimer?.cancel();
+    _statusTimer = null;
+  }
 
   final _wakelockKey = UniqueKey();
 
@@ -184,7 +192,7 @@ class ServerModel with ChangeNotifier {
           await timerCallback();
         }
       });
-      Timer.periodic(Duration(milliseconds: 500), (timer) async {
+      _statusTimer = Timer.periodic(Duration(milliseconds: 500), (timer) async {
         await timerCallback();
       });
     }
