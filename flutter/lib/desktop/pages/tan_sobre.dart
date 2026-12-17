@@ -3,7 +3,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_hbb/common.dart';
+import 'package:flutter_hbb/common.dart' hide Dialog;
 import 'package:flutter_hbb/common/formatter/id_formatter.dart';
 import 'package:flutter_hbb/consts.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
@@ -17,6 +17,121 @@ const _servidorPadrao = 'suporteremoto.tansistemas.com.br';
 const _urlCodigoFonte = 'https://github.com/7RayNNer/TANSuporte';
 const _urlLicenca = 'https://github.com/7RayNNer/TANSuporte/blob/tan/LICENCE';
 const _sobreHandlerKey = 'tan_sobre';
+
+String _tanServidorAtual() {
+  final configurado =
+      bind.mainGetOptionSync(key: 'custom-rendezvous-server').trim();
+  return configurado.isNotEmpty ? configurado : _servidorPadrao;
+}
+
+/// Modal compacto "Sobre" para o executavel do cliente (sem barra lateral).
+Future<void> mostrarTanSobreCliente(BuildContext context) {
+  final versao = bind.mainGetBuildinOption(key: 'tan-versao');
+  final servidor = _tanServidorAtual();
+  return showDialog<void>(
+    context: context,
+    barrierColor: Colors.black26,
+    builder: (ctx) {
+      final c = TanCores.of(ctx);
+      return Dialog(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        insetPadding: const EdgeInsets.all(14),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 344),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            decoration: BoxDecoration(
+              color: c.painel,
+              borderRadius: kTanRaioBloco,
+              border: Border.all(color: c.linha),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    ClipRRect(
+                        borderRadius: kTanRaioPeca,
+                        child:
+                            SizedBox(width: 30, height: 30, child: loadIcon(30))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('TAN! Suporte',
+                              style: tanTexto(ctx,
+                                  size: 14,
+                                  peso: FontWeight.w700,
+                                  cor: c.titulo)),
+                          Text('Acesso remoto da TAN!',
+                              style: tanTexto(ctx,
+                                  size: 11.5, cor: c.textoVar)),
+                        ],
+                      ),
+                    ),
+                    TanIcone(Icons.close_rounded,
+                        dica: 'Fechar',
+                        tamanho: 16,
+                        largura: 28,
+                        altura: 28,
+                        onTap: () => Navigator.of(ctx).pop()),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TanLinha(
+                    rotulo: 'Versão',
+                    direita: Text(versao, style: tanTexto(ctx, size: 12.5))),
+                TanLinha(
+                    rotulo: 'Servidor',
+                    ultima: true,
+                    direita: Text(servidor,
+                        style: tanTexto(ctx, size: 12, cor: c.textoVar))),
+                const SizedBox(height: 14),
+                const _TanRodapeLicenca(),
+              ],
+            ),
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _TanRodapeLicenca extends StatelessWidget {
+  const _TanRodapeLicenca();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = TanCores.of(context);
+    final cor = Color.lerp(c.dica, c.painel, 0.42)!;
+    final estilo = tanTexto(context, size: 9.5, cor: cor);
+
+    Widget link(String texto, String url) => TanToque(
+          onTap: () => launchUrlString(url),
+          builder: (ctx, sobre) => Text(
+            texto,
+            style: tanTexto(ctx, size: 9.5, cor: sobre ? c.dica : cor).copyWith(
+              decoration: sobre ? TextDecoration.underline : null,
+              decorationColor: c.dica,
+            ),
+          ),
+        );
+
+    return Wrap(
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('Derivado do RustDesk · ', style: estilo),
+        link('GNU AGPL-3.0', _urlLicenca),
+        Text(' (sem garantia) · ', style: estilo),
+        link('Código-fonte', _urlCodigoFonte),
+      ],
+    );
+  }
+}
 
 class TanSobre extends StatefulWidget {
   const TanSobre({Key? key}) : super(key: key);
@@ -63,11 +178,7 @@ class _TanSobreState extends State<TanSobre> {
     }
   }
 
-  String get _servidor {
-    final configurado =
-        bind.mainGetOptionSync(key: 'custom-rendezvous-server').trim();
-    return configurado.isNotEmpty ? configurado : _servidorPadrao;
-  }
+  String get _servidor => _tanServidorAtual();
 
   Future<void> _procurar() async {
     _timeout?.cancel();
@@ -128,6 +239,7 @@ class _TanSobreState extends State<TanSobre> {
                 )),
             TanLinha(
               rotulo: 'Atualizações',
+              ultima: true,
               direita: Obx(() => stateGlobal.updateUrl.value.isNotEmpty
                   ? TanLink('Atualizar agora',
                       onTap: () => handleUpdate(stateGlobal.updateUrl.value))
@@ -136,24 +248,8 @@ class _TanSobreState extends State<TanSobre> {
                           style: tanTexto(context, size: 12, cor: c.dica))
                       : TanLink('Procurar agora', onTap: _procurar)),
             ),
-            TanLinha(
-              rotulo: 'Licença',
-              ultima: true,
-              direita: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TanLink('GNU AGPL-3.0',
-                      onTap: () => launchUrlString(_urlLicenca)),
-                  const SizedBox(width: 14),
-                  TanLink('Código-fonte',
-                      onTap: () => launchUrlString(_urlCodigoFonte)),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            Text(
-                'TAN! Sistemas · Suporte Remoto — derivado do RustDesk, distribuído sob licença GNU AGPL-3.0, sem garantia.',
-                style: tanTexto(context, size: 11.5, cor: c.dica)),
+            const SizedBox(height: 28),
+            const _TanRodapeLicenca(),
           ],
         ),
       ),

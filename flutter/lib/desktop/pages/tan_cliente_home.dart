@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_hbb/common.dart';
 import 'package:flutter_hbb/desktop/pages/desktop_home_page.dart';
 import 'package:flutter_hbb/desktop/pages/tan_comum.dart';
+import 'package:flutter_hbb/desktop/pages/tan_sobre.dart';
 import 'package:flutter_hbb/desktop/widgets/update_progress.dart';
 import 'package:flutter_hbb/models/platform_model.dart';
 import 'package:flutter_hbb/models/server_model.dart';
@@ -15,10 +16,7 @@ import 'package:flutter_hbb/models/state_model.dart';
 import 'package:flutter_hbb/utils/multi_window_manager.dart';
 import 'package:get/get.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher_string.dart';
 import 'package:window_manager/window_manager.dart';
-
-const _tanUrlCodigoFonte = 'https://github.com/7RayNNer/TANSuporte';
 
 class TanClienteHome extends StatefulWidget {
   const TanClienteHome(
@@ -101,7 +99,19 @@ class _TanClienteHomeState extends State<TanClienteHome>
             key: widget.contentKey,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TanBarraTitulo(maximizar: false, onFechar: _fechar),
+              TanBarraTitulo(
+                maximizar: false,
+                onFechar: _fechar,
+                direita: TanIcone(
+                  Icons.info_outline_rounded,
+                  dica: 'Sobre',
+                  tamanho: 15,
+                  largura: 28,
+                  altura: 28,
+                  cor: c.dica,
+                  onTap: () => mostrarTanSobreCliente(context),
+                ),
+              ),
               buildRemoteBlock(
                 block: widget.block,
                 mask: true,
@@ -256,26 +266,6 @@ class _TanClienteHomeState extends State<TanClienteHome>
               _linkAcessoFixo(),
             ],
           ),
-        ),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                'Derivado do RustDesk · GNU AGPL-3.0 (sem garantia)',
-                style: tanTexto(context, size: 10.5, cor: c.dica),
-              ),
-            ),
-            TanToque(
-              onTap: () => launchUrlString(_tanUrlCodigoFonte),
-              builder: (ctx, sobre) => Text(
-                'Código-fonte',
-                style: tanTexto(ctx, size: 10.5, cor: c.textoVar).copyWith(
-                  decoration: sobre ? TextDecoration.underline : null,
-                ),
-              ),
-            ),
-          ],
         ),
       ],
     );
