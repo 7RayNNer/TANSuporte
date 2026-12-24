@@ -23,6 +23,8 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
     final ajustar =
         bind.mainGetUserDefaultOption(key: kOptionViewStyle) == 'adaptive';
     final abas = mainGetLocalBoolOptionSync(kOptionOpenNewConnInTabs);
+    final copiarEntreSessoes =
+        mainGetLocalBoolOptionSync(kOptionAllowSyncClipboardBetweenSessions);
     final ocultarInicial = getTanHideHomeOnConnect();
     final multiMonitorMode = getTanMultiMonitorMode();
     final permitirConfigRemota =
@@ -177,6 +179,19 @@ class _TanConfiguracoesState extends State<TanConfiguracoes> {
                 valor: abas,
                 onChanged: (v) async {
                   await mainSetLocalBoolOption(kOptionOpenNewConnInTabs, v);
+                  setState(() {});
+                },
+              ),
+            ),
+            TanLinha(
+              rotulo:
+                  'Copiar e colar texto e imagens entre sessões conectadas',
+              direita: TanChave(
+                valor: copiarEntreSessoes,
+                onChanged: (v) async {
+                  await bind.mainSetLocalOption(
+                      key: kOptionAllowSyncClipboardBetweenSessions,
+                      value: v ? 'Y' : 'N');
                   setState(() {});
                 },
               ),

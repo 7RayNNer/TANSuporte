@@ -84,7 +84,7 @@ lazy_static::lazy_static! {
     pub static ref OVERWRITE_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(tan_overwrite_settings());
     pub static ref DEFAULT_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(tan_default_display_settings());
     pub static ref OVERWRITE_DISPLAY_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
-    pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
+    pub static ref DEFAULT_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(tan_default_local_settings());
     pub static ref OVERWRITE_LOCAL_SETTINGS: RwLock<HashMap<String, String>> = Default::default();
     pub static ref HARD_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(tan_hard_settings());
     pub static ref BUILTIN_SETTINGS: RwLock<HashMap<String, String>> = RwLock::new(tan_builtin_settings());
@@ -3692,6 +3692,19 @@ mod tests {
         let non_service_user = Config::ipc_path_for_uid(USER_UID, "");
         assert_ne!(non_service_root, non_service_user);
     }
+
+    #[test]
+    fn test_tan_default_local_settings_sync_clipboard_between_sessions() {
+        let settings = tan_default_local_settings();
+        let val = settings
+            .get("allow-sync-clipboard-between-sessions")
+            .map(|s| s.as_str())
+            .unwrap_or_default();
+        assert_eq!(
+            option2bool("allow-sync-clipboard-between-sessions", val),
+            !tan_is_cliente()
+        );
+    }
 }
 
 // TAN! Suporte: com TAN_CLIENTE definido no build, gera o executavel do cliente (so recebe conexao).
@@ -3734,6 +3747,18 @@ fn tan_overwrite_settings() -> HashMap<String, String> {
 fn tan_default_display_settings() -> HashMap<String, String> {
     let mut settings = HashMap::new();
     settings.insert(keys::OPTION_VIEW_STYLE.to_owned(), "adaptive".to_owned());
+    settings
+}
+
+// TAN! Suporte: sincroniza texto e imagens da area de transferencia entre sessoes conectadas.
+fn tan_default_local_settings() -> HashMap<String, String> {
+    let mut settings = HashMap::new();
+    if !tan_is_cliente() {
+        settings.insert(
+            "allow-sync-clipboard-between-sessions".to_owned(),
+            "Y".to_owned(),
+        );
+    }
     settings
 }
 
